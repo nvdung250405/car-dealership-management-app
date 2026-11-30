@@ -23,9 +23,6 @@
 
 **car-dealership-management-app** (tên solution/project trong mã nguồn: **`BTLQuanLyBanOTo`**) là ứng dụng quản lý cửa hàng ô tô hỗ trợ quy trình nhập hàng, bán hàng, quản lý kho bãi, danh mục sản phẩm/nhân sự/đối tác và báo cáo thống kê. Hệ thống sử dụng giao diện đa văn bản (**MDI - Multi Document Interface**) với cơ chế phân quyền hiển thị menu và chức năng ở tầng giao diện (UI) theo mã chức vụ (`MaCV`) của nhân viên.
 
-> [!NOTE]
-> Các lỗi nghiêm trọng được phát hiện qua rà soát toàn bộ các phân hệ đã được khắc phục: siết chặt luồng đăng nhập/đăng xuất và quản lý tài nguyên trong `DataProcesser`/`HeThong`, tham số hóa truy vấn SQL và sửa công thức tổng hợp tồn kho trong `BaoCaoThongKe`, chuẩn hóa giao dịch `SqlTransaction`/kiểm tra tồn kho/tính tiền và dọn dẹp COM Excel trong `NghiepVu`, cũng như sửa lệch tên cột CSDL và ẩn mật khẩu trong `DanhMuc`/`TroGiup`.
-
 ---
 
 ## 🛠 Công Nghệ Sử Dụng
@@ -173,7 +170,7 @@ Mở file [BTLQuanLyBanOTo/App.config](BTLQuanLyBanOTo/App.config) để kiểm 
 > **Ghi chú:**
 > - Giá trị `Data Source=.` đại diện cho SQL Server mặc định trên máy cục bộ. Nếu bạn dùng SQL Server có đặt tên instance riêng (ví dụ `.\SQLEXPRESS`), hãy đổi `Data Source=.\SQLEXPRESS`.
 > - Nếu sử dụng tài khoản `sa` (ví dụ chạy SQL Server trên Docker — xem mẫu được ghi chú sẵn trong `BTLQuanLyBanOTo/App.config`), đổi sang:  
->   `Data Source=localhost,1433;Initial Catalog=QuanLyCuaHangOto;User Id=sa;Password=QuanLyOTo@2026;TrustServerCertificate=True;` *(thay mật khẩu `sa` thực tế trên máy bạn)*.
+>   `Data Source=localhost,1433;Initial Catalog=QuanLyCuaHangOto;User Id=sa;Password=YourPassword;TrustServerCertificate=True;` *(thay mật khẩu `sa` thực tế trên máy bạn)*.
 > - Toàn bộ các lớp truy cập dữ liệu lấy chuỗi kết nối từ `App.config` thông qua `DataProcesser.ConnectionString`, không cần sửa lại mã nguồn C#.
 
 ---
