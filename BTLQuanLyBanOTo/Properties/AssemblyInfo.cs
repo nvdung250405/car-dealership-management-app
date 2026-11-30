@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 // set of attributes. Change these attribute values to modify the information
 // associated with an assembly.
 [assembly: AssemblyTitle("BTLQuanLyBanOTo")]
-[assembly: AssemblyDescription("")]
+[assembly: AssemblyDescription("Ứng dụng quản lý cửa hàng bán ô tô (Windows Forms / SQL Server)")]
 [assembly: AssemblyConfiguration("")]
 [assembly: AssemblyCompany("")]
 [assembly: AssemblyProduct("BTLQuanLyBanOTo")]

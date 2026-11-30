@@ -21,7 +21,7 @@ namespace BTLQuanLyBanOTo
             this.FormClosing += frmMain_FormClosing;
         }
         //biến
-        public bool IsLoggingOut { get; private set; }
+        public bool IsLoggingOut { get; set; }
         public static string MaNV_DangNhap = "";
         public static string TenNV_DangNhap = "";
         public static string MaCV_DangNhap = "";
@@ -55,6 +55,12 @@ namespace BTLQuanLyBanOTo
             if (r == DialogResult.Yes)
             {
                 CloseAllMdiChildren();
+                MaNV_DangNhap = "";
+                TenNV_DangNhap = "";
+                MaCV_DangNhap = "";
+                TenCV_DangNhap = "";
+                LoginSuccessful = false;
+                mnutxtTB.Text = "";
                 IsLoggingOut = true;
                 KiemSoatTrangThai(false);
                 mnuHTDangNhap_Click(sender, e);
@@ -127,8 +133,7 @@ namespace BTLQuanLyBanOTo
                 {
                     try
                     {
-                        Form childForm = (Form)Activator.CreateInstance(formType);
-                        OpenChildForm(childForm);
+                        OpenChildForm(formType);
                     }
                     catch (Exception ex)
                     {
@@ -138,9 +143,12 @@ namespace BTLQuanLyBanOTo
             }
         }
 
-        private void OpenChildForm(Form childForm)
+        private void OpenChildForm(Type formType)
         {
-            Type formType = childForm.GetType();
+            if (formType == null)
+            {
+                return;
+            }
 
             foreach (Form openForm in this.MdiChildren)
             {
@@ -151,10 +159,12 @@ namespace BTLQuanLyBanOTo
                     {
                         openForm.WindowState = FormWindowState.Normal;
                     }
+                    HighlightListViewItem(openForm);
                     return;
                 }
             }
 
+            Form childForm = (Form)Activator.CreateInstance(formType);
             childForm.MdiParent = this;
 
             foreach (ListViewItem item in lvChucNang.Items)
@@ -175,7 +185,7 @@ namespace BTLQuanLyBanOTo
 
         private void HighlightListViewItem(Form form)
         {
-            if (form.Tag is ListViewItem item)
+            if (form != null && form.Tag is ListViewItem item)
             {
                 foreach (ListViewItem lvItem in lvChucNang.Items)
                 {
@@ -184,7 +194,7 @@ namespace BTLQuanLyBanOTo
 
                     lvItem.BackColor = SystemColors.Window;
                     lvItem.ForeColor = SystemColors.ControlText;
-                    lvItem.Font = new Font(lvChucNang.Font, FontStyle.Regular);
+                    lvItem.Font = lvChucNang.Font;
                 }
 
                 if (item.ForeColor != Color.Gray)
@@ -213,7 +223,7 @@ namespace BTLQuanLyBanOTo
 
                 lvItem.BackColor = SystemColors.Window;
                 lvItem.ForeColor = SystemColors.ControlText;
-                lvItem.Font = new Font(lvChucNang.Font, FontStyle.Regular);
+                lvItem.Font = lvChucNang.Font;
             }
         }
 
@@ -222,23 +232,31 @@ namespace BTLQuanLyBanOTo
             PopulateListView();
             KiemSoatTrangThai(false);
 
-            frmDangNhap f = new frmDangNhap();
-            OpenChildForm(f);
+            OpenChildForm(typeof(frmDangNhap));
         }
 
         public void KiemSoatTrangThai(bool isEnable)
         {
             mnuHTDangNhap.Enabled = !isEnable;
             mnuHTDangXuat.Enabled = isEnable;
-            mnuQlyNghiepVu.Enabled = isEnable;
-            mnuQLyDanhMuc.Enabled = isEnable;
-            mnuQlyBCTK.Enabled = isEnable;
-
-            lvChucNang.Enabled = isEnable;
 
             if (isEnable)
             {
+                IsLoggingOut = false;
                 PhanQuyenChucNang();
+            }
+            else
+            {
+                mnuQlyNghiepVu.Enabled = false;
+                mnuQLyDanhMuc.Enabled = false;
+                mnuQlyBCTK.Enabled = false;
+                lvChucNang.Enabled = false;
+                foreach (ListViewItem item in lvChucNang.Items)
+                {
+                    item.BackColor = SystemColors.Window;
+                    item.ForeColor = Color.Gray;
+                    item.Font = lvChucNang.Font;
+                }
             }
         }
 
@@ -250,6 +268,10 @@ namespace BTLQuanLyBanOTo
         public void PhanQuyenChucNang()
         {
             string maCV = MaCV_DangNhap ?? "";
+            //1
+            mnuQLyDanhMuc.Enabled = false;
+            mnuQlyNghiepVu.Enabled = false;
+            mnuQlyBCTK.Enabled = false;
             //2
             mnuDMNV.Enabled = false;
             mnuDMKH.Enabled = false;
@@ -368,132 +390,110 @@ namespace BTLQuanLyBanOTo
                     }
                     break;
             }
+
+            mnuQLyDanhMuc.Enabled = mnuDMSP.Enabled || mnuDMNV.Enabled || mnuDMKH.Enabled || mnuDMNCC.Enabled || mnuDMDMC.Enabled;
+            mnuQlyNghiepVu.Enabled = mnuNVBH.Enabled || mnuNVNH.Enabled;
+            mnuQlyBCTK.Enabled = mnuBCTKDT.Enabled || mnuBCTKTK.Enabled;
         }
 
         private void mnuDMSP_Click(object sender, EventArgs e)
         {
-            frmSanPham f = new frmSanPham();
-            OpenChildForm(f);
-            HighlightListViewItem(f);
+            OpenChildForm(typeof(frmSanPham));
         }
 
         private void mnuDMNV_Click(object sender, EventArgs e)
         {
-            frmNhanVien f = new frmNhanVien();
-            OpenChildForm(f);
-            HighlightListViewItem(f);
+            OpenChildForm(typeof(frmNhanVien));
         }
 
         private void mnuDMKH_Click(object sender, EventArgs e)
         {
-            frmKhachHang f = new frmKhachHang();
-            OpenChildForm(f);
-            HighlightListViewItem(f);
+            OpenChildForm(typeof(frmKhachHang));
         }
 
         private void mnuDMNCC_Click(object sender, EventArgs e)
         {
-            frmNhaCungCap f = new frmNhaCungCap();
-            OpenChildForm(f);
-            HighlightListViewItem(f);
+            OpenChildForm(typeof(frmNhaCungCap));
         }
 
         private void mnuDMCCV_Click(object sender, EventArgs e)
         {
-            frmCongViec f = new frmCongViec();
-            OpenChildForm(f);
+            OpenChildForm(typeof(frmCongViec));
         }
 
         private void mnuDMCDX_Click(object sender, EventArgs e)
         {
-            frmDoiXe f = new frmDoiXe();
-            OpenChildForm(f);
+            OpenChildForm(typeof(frmDoiXe));
         }
 
         private void mnuDMCHSX_Click(object sender, EventArgs e)
         {
-            frmHangSanXuat f = new frmHangSanXuat();
-            OpenChildForm(f);
+            OpenChildForm(typeof(frmHangSanXuat));
         }
 
         private void mnuDMCLX_Click(object sender, EventArgs e)
         {
-            frmLoaiXe f = new frmLoaiXe();
-            OpenChildForm(f);
+            OpenChildForm(typeof(frmLoaiXe));
         }
 
         private void mnuDMCMS_Click(object sender, EventArgs e)
         {
-            frmMauSac f = new frmMauSac();
-            OpenChildForm(f);
+            OpenChildForm(typeof(frmMauSac));
         }
 
         private void mnuDMCNSX_Click(object sender, EventArgs e)
         {
-            frmNuocSanXuat f = new frmNuocSanXuat();
-            OpenChildForm(f);
+            OpenChildForm(typeof(frmNuocSanXuat));
         }
 
         private void mnuDMCSCN_Click(object sender, EventArgs e)
         {
-            frmSoChoNgoi f = new frmSoChoNgoi();
-            OpenChildForm(f);
+            OpenChildForm(typeof(frmSoChoNgoi));
         }
 
         private void mnuDMCTT_Click(object sender, EventArgs e)
         {
-            frmTinhTrang f = new frmTinhTrang();
-            OpenChildForm(f);
+            OpenChildForm(typeof(frmTinhTrang));
         }
 
         private void mnuNVBH_Click(object sender, EventArgs e)
         {
-            frmBanHang f = new frmBanHang();
-            OpenChildForm(f);
-            HighlightListViewItem(f);
+            OpenChildForm(typeof(frmBanHang));
         }
 
         private void mnuNVNH_Click(object sender, EventArgs e)
         {
-            frmNhapHang f = new frmNhapHang();
-            OpenChildForm(f);
-            HighlightListViewItem(f);
+            OpenChildForm(typeof(frmNhapHang));
         }
 
         private void mnuBCTKTK_Click(object sender, EventArgs e)
         {
-            frmBaoCaoTonKho f = new frmBaoCaoTonKho();
-            OpenChildForm(f);
+            OpenChildForm(typeof(frmBaoCaoTonKho));
         }
 
         private void mnuBCTKDT_Click(object sender, EventArgs e)
         {
-            frmBaoCaoDoanhThu f = new frmBaoCaoDoanhThu();
-            OpenChildForm(f);
+            OpenChildForm(typeof(frmBaoCaoDoanhThu));
         }
 
         private void mnuTGTT_Click(object sender, EventArgs e)
         {
-            frmThongTin f = new frmThongTin();
-            OpenChildForm(f);
+            OpenChildForm(typeof(frmThongTin));
         }
 
         public void mnuHTDangNhap_Click(object sender, EventArgs e)
         {
-            frmDangNhap f = new frmDangNhap();
-            OpenChildForm(f);
+            OpenChildForm(typeof(frmDangNhap));
         }
 
         public void OpenDKy()
         {
-            frmDangKy f = new frmDangKy();
-            OpenChildForm(f);
+            OpenChildForm(typeof(frmDangKy));
         }
 
         private void hướngDẫnToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            frmHuongDan f = new frmHuongDan();
-            OpenChildForm(f);
+            OpenChildForm(typeof(frmHuongDan));
         }
     }
 }

@@ -376,8 +376,9 @@ namespace BTLQuanLyBanOTo
             this.mnutxtTB.Margin = new System.Windows.Forms.Padding(1, 0, 18, 0);
             this.mnutxtTB.Name = "mnutxtTB";
             this.mnutxtTB.ReadOnly = true;
-            this.mnutxtTB.RightToLeft = System.Windows.Forms.RightToLeft.Yes;
+            this.mnutxtTB.RightToLeft = System.Windows.Forms.RightToLeft.No;
             this.mnutxtTB.Size = new System.Drawing.Size(400, 28);
+            this.mnutxtTB.TextBoxTextAlign = System.Windows.Forms.HorizontalAlignment.Right;
             // 
             // lvChucNang
             // 
