@@ -1,8 +1,11 @@
-﻿using BTLQuanLyBanOTo.Classes;
+using BTLQuanLyBanOTo.Classes;
 using System;
+using System.Collections.Generic;
 using System.Data;
+using System.Data.SqlClient;
 using System.Drawing;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
 using System.Windows.Forms.DataVisualization.Charting;
@@ -12,6 +15,18 @@ namespace BTLQuanLyBanOTo.BaoCaoThongKe
 {
     public partial class frmBaoCaoTonKho : Form
     {
+        private static readonly Dictionary<string, (string ColumnExpr, string Alias, string JoinSql)> DanhMucMappings =
+            new Dictionary<string, (string, string, string)>
+            {
+                { "Hãng sản xuất", ("hsx.TenHangSX", "[Hãng sản xuất]", "LEFT JOIN HangSX hsx ON h.MaHangSX = hsx.MaHangSX") },
+                { "Loại xe", ("lx.TenLoai", "[Loại xe]", "LEFT JOIN TheLoai lx ON h.MaLoai = lx.MaLoai") },
+                { "Màu sắc", ("ms.TenMau", "[Màu sắc]", "LEFT JOIN MauSac ms ON h.MaMau = ms.MaMau") },
+                { "Đời xe", ("dx.TenDoi", "[Đời xe]", "LEFT JOIN DoiXe dx ON h.MaDoi = dx.MaDoi") },
+                { "Số chỗ ngồi", ("scn.TenSoCho", "[Số chỗ]", "LEFT JOIN SoChoNgoi scn ON h.MaSoCho = scn.MaSoCho") },
+                { "Nước sản xuất", ("nsx.TenNuocSX", "[Nước SX]", "LEFT JOIN NuocSX nsx ON h.MaNuocSX = nsx.MaNuocSX") },
+                { "Tình trạng", ("tt.TenTinhTrang", "[Tình trạng]", "LEFT JOIN TinhTrang tt ON h.MaTinhTrang = tt.MaTinhTrang") }
+            };
+
         DataProcesser dt;
 
         public frmBaoCaoTonKho()
@@ -34,22 +49,6 @@ namespace BTLQuanLyBanOTo.BaoCaoThongKe
             cboTG.Items.AddRange(new string[] { "Từ trước đến nay", "Theo ngày", "Theo tháng", "Theo năm" });
             cboTG.SelectedIndex = 0;
 
-            // --- Nhân viên ---
-            string sqlNV = "SELECT MaNV, TenNV FROM NhanVien where TrangThai = 1";
-            DataTable dtNV = dt.ExecuteQuery(sqlNV);
-            cboNV.DataSource = dtNV;
-            cboNV.DisplayMember = "TenNV";
-            cboNV.ValueMember = "MaNV";
-            cboNV.SelectedIndex = -1;
-
-            // --- Khách hàng ---
-            string sqlNCC = "SELECT MaNCC, TenNCC FROM NhaCungCap where TrangThai = 1";
-            DataTable dtNCC = dt.ExecuteQuery(sqlNCC);
-            cboNCC.DataSource = dtNCC;
-            cboNCC.DisplayMember = "TenNCC";
-            cboNCC.ValueMember = "MaNCC";
-            cboNCC.SelectedIndex = -1;
-
             // --- Danh mục chung ---
             cboDMC.Items.Clear();
             cboDMC.Items.AddRange(new string[]
@@ -64,116 +63,161 @@ namespace BTLQuanLyBanOTo.BaoCaoThongKe
                 "Tình trạng"
             });
             cboDMC.SelectedIndex = 0;
+
+            try
+            {
+                // --- Nhân viên ---
+                string sqlNV = "SELECT MaNV, TenNV FROM NhanVien WHERE TrangThai = 1";
+                DataTable dtNV = dt.ExecuteQuery(sqlNV);
+                cboNV.DataSource = dtNV;
+                cboNV.DisplayMember = "TenNV";
+                cboNV.ValueMember = "MaNV";
+                cboNV.SelectedIndex = -1;
+
+                // --- Nhà cung cấp ---
+                string sqlNCC = "SELECT MaNCC, TenNCC FROM NhaCungCap WHERE TrangThai = 1";
+                DataTable dtNCC = dt.ExecuteQuery(sqlNCC);
+                cboNCC.DataSource = dtNCC;
+                cboNCC.DisplayMember = "TenNCC";
+                cboNCC.ValueMember = "MaNCC";
+                cboNCC.SelectedIndex = -1;
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Lỗi tải danh sách bộ lọc: " + ex.Message, "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private bool TryBuildDateFilter(string columnName, StringBuilder whereClause, List<SqlParameter> parameters)
+        {
+            if (cboTG.SelectedItem == null)
+            {
+                return true;
+            }
+
+            string loaiTG = cboTG.SelectedItem.ToString();
+            if (loaiTG == "Từ trước đến nay")
+            {
+                return true;
+            }
+
+            DateTime tuNgay;
+            DateTime denNgayExclusive;
+
+            if (loaiTG == "Theo ngày")
+            {
+                tuNgay = dtpTuNgay.Value.Date;
+                denNgayExclusive = dtpDenNgay.Value.Date.AddDays(1);
+            }
+            else if (loaiTG == "Theo tháng")
+            {
+                tuNgay = new DateTime(dtpTuNgay.Value.Year, dtpTuNgay.Value.Month, 1);
+                denNgayExclusive = new DateTime(dtpDenNgay.Value.Year, dtpDenNgay.Value.Month, 1).AddMonths(1);
+            }
+            else if (loaiTG == "Theo năm")
+            {
+                tuNgay = new DateTime(dtpTuNgay.Value.Year, 1, 1);
+                denNgayExclusive = new DateTime(dtpDenNgay.Value.Year, 1, 1).AddYears(1);
+            }
+            else
+            {
+                return true;
+            }
+
+            if (tuNgay >= denNgayExclusive)
+            {
+                MessageBox.Show("Thời gian 'Từ ngày' phải nhỏ hơn hoặc bằng 'Đến ngày'!", "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
+
+            whereClause.Append($" AND {columnName} >= @TuNgay AND {columnName} < @DenNgay");
+            parameters.Add(new SqlParameter("@TuNgay", SqlDbType.DateTime) { Value = tuNgay });
+            parameters.Add(new SqlParameter("@DenNgay", SqlDbType.DateTime) { Value = denNgayExclusive });
+            return true;
+        }
+
+        private static bool HasValidComboSelection(ComboBox cbo)
+        {
+            return cbo.SelectedIndex != -1
+                && cbo.SelectedValue != null
+                && !(cbo.SelectedValue is DataRowView)
+                && !string.IsNullOrWhiteSpace(cbo.Text);
         }
 
         public void LoadDGV()
         {
-            // --- Phần SELECT/GROUP BY cơ bản (linh hoạt) ---
-            StringBuilder selectParts = new StringBuilder();
-            StringBuilder groupParts = new StringBuilder();
-            StringBuilder fromParts = new StringBuilder();
-
-            // Khởi tạo các thành phần FROM và WHERE cơ bản
-            fromParts.AppendLine("FROM ChiTietHoaDonNhap ct");
-            fromParts.AppendLine("JOIN HoaDonNhap hdn ON ct.SoHDN = hdn.SoHDN");
-            fromParts.AppendLine("JOIN DanhMucHang h ON ct.MaHang = h.MaHang");
-            string where = "WHERE 1=1";
-
-            // Luôn bao gồm Mã/Tên hàng vào SELECT và GROUP BY (Báo cáo Sản phẩm)
-            selectParts.Append("h.MaHang AS [Mã hàng], h.TenHang AS [Tên hàng]");
-            groupParts.Append("h.MaHang, h.TenHang");
-
-            // --- Bộ lọc Khách hàng (Thêm cột Khách hàng vào báo cáo nếu có lọc) ---
-            if (cboNCC.SelectedIndex != -1 && cboNCC.SelectedValue != null)
+            try
             {
-                selectParts.Append(", ncc.TenNCC AS [Tên nhà cung cấp]");
-                groupParts.Append(", ncc.TenNCC");
-                fromParts.AppendLine("JOIN NhaCungCap ncc ON hdn.MaNCC = ncc.MaNCC");
-                where += $" AND hdn.MaNCC = '{cboNCC.SelectedValue}'"; // Lọc thêm vào WHERE
-            }
+                // --- Phần SELECT/GROUP BY cơ bản (linh hoạt) ---
+                StringBuilder selectParts = new StringBuilder();
+                StringBuilder groupParts = new StringBuilder();
+                StringBuilder fromParts = new StringBuilder();
+                StringBuilder whereClause = new StringBuilder("WHERE 1=1");
+                List<SqlParameter> parameters = new List<SqlParameter>();
 
-            // --- Bộ lọc Nhân viên (Thêm cột Nhân viên vào báo cáo nếu có lọc) ---
-            if (cboNV.SelectedIndex != -1 && cboNV.SelectedValue != null)
+                // LEFT JOIN từ DanhMucHang để giữ cả sản phẩm chưa có phiếu nhập và không nhân bội tồn kho
+                fromParts.AppendLine("FROM DanhMucHang h");
+                fromParts.AppendLine("LEFT JOIN ChiTietHoaDonNhap ct ON h.MaHang = ct.MaHang");
+                fromParts.AppendLine("LEFT JOIN HoaDonNhap hdn ON ct.SoHDN = hdn.SoHDN");
+
+                // Luôn bao gồm Mã/Tên hàng vào SELECT và GROUP BY (Báo cáo Sản phẩm)
+                selectParts.Append("h.MaHang AS [Mã hàng], h.TenHang AS [Tên hàng]");
+                groupParts.Append("h.MaHang, h.TenHang");
+
+                // --- Bộ lọc Nhà cung cấp (Thêm cột Nhà cung cấp vào báo cáo nếu có lọc) ---
+                if (HasValidComboSelection(cboNCC))
+                {
+                    selectParts.Append(", ncc.TenNCC AS [Tên nhà cung cấp]");
+                    groupParts.Append(", ncc.TenNCC");
+                    fromParts.AppendLine("JOIN NhaCungCap ncc ON hdn.MaNCC = ncc.MaNCC");
+                    whereClause.Append(" AND hdn.MaNCC = @MaNCC");
+                    parameters.Add(new SqlParameter("@MaNCC", cboNCC.SelectedValue.ToString()));
+                }
+
+                // --- Bộ lọc Nhân viên (Thêm cột Nhân viên vào báo cáo nếu có lọc) ---
+                if (HasValidComboSelection(cboNV))
+                {
+                    selectParts.Append(", nv.TenNV AS [Tên Nhân viên]");
+                    groupParts.Append(", nv.TenNV");
+                    fromParts.AppendLine("JOIN NhanVien nv ON hdn.MaNV = nv.MaNV");
+                    whereClause.Append(" AND hdn.MaNV = @MaNV");
+                    parameters.Add(new SqlParameter("@MaNV", cboNV.SelectedValue.ToString()));
+                }
+
+                // --- Bộ lọc Thời gian ---
+                if (!TryBuildDateFilter("hdn.NgayNhap", whereClause, parameters))
+                {
+                    return;
+                }
+
+                // --- Bộ lọc Danh mục chung (Thêm cột Danh mục vào báo cáo nếu được chọn) ---
+                string cboDM = cboDMC.SelectedItem?.ToString() ?? "Tất cả";
+                if (cboDM != "Tất cả" && DanhMucMappings.TryGetValue(cboDM, out var dm))
+                {
+                    selectParts.Append($", {dm.ColumnExpr} AS {dm.Alias}");
+                    fromParts.AppendLine(dm.JoinSql);
+                    groupParts.Append($", {dm.ColumnExpr}");
+                }
+
+                // Nhóm theo h.SoLuong để luôn lấy đúng tồn kho hiện tại thay vì SUM(h.SoLuong) qua nhiều dòng nhập
+                groupParts.Append(", h.SoLuong");
+
+                // --- Ghép toàn bộ lại ---
+                string select = $"SELECT {selectParts}, SUM(ISNULL(ct.SoLuong, 0)) AS [Số lượng nhập], ISNULL(h.SoLuong, 0) AS [Số lượng tồn]";
+                string group = $"GROUP BY {groupParts}";
+                string order = "ORDER BY [Số lượng tồn] DESC";
+
+                string sql = $"{select} {fromParts} {whereClause} {group} {order}";
+
+                DataTable data = dt.ExecuteQuery(sql, parameters.ToArray());
+                dgvChiTiet.DataSource = data;
+
+                LoadChartTonKho(data);
+            }
+            catch (Exception ex)
             {
-                selectParts.Append(", nv.TenNV AS [Tên Nhân viên]");
-                groupParts.Append(", nv.TenNV");
-                fromParts.AppendLine("JOIN NhanVien nv ON hdn.MaNV = nv.MaNV");
-                where += $" AND hdn.MaNV = '{cboNV.SelectedValue}'"; // Lọc thêm vào WHERE
+                MessageBox.Show("Lỗi tải báo cáo tồn kho: " + ex.Message, "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
-
-            // --- Bộ lọc Thời gian ---
-            if (cboTG.SelectedItem != null)
-            {
-                string loaiTG = cboTG.SelectedItem.ToString();
-                if (loaiTG == "Theo ngày")
-                {
-                    where += $" AND CONVERT(date, hdn.NgayNhap) BETWEEN '{dtpTuNgay.Value:yyyy-MM-dd}' AND '{dtpDenNgay.Value:yyyy-MM-dd}'";
-                }
-                else if (loaiTG == "Theo tháng")
-                {
-                    where += $" AND MONTH(hdn.NgayNhap) = {dtpTuNgay.Value.Month} AND YEAR(hdn.NgayNhap) = {dtpTuNgay.Value.Year}";
-                }
-                else if (loaiTG == "Theo năm")
-                {
-                    where += $" AND YEAR(hdn.NgayNhap) = {dtpTuNgay.Value.Year}";
-                }
-            }
-
-            // --- Bộ lọc Danh mục chung (Thêm cột Danh mục vào báo cáo nếu được chọn) ---
-            string cboDM = cboDMC.SelectedItem?.ToString() ?? "Tất cả";
-            if (cboDM != "Tất cả")
-            {
-                switch (cboDM)
-                {
-                    case "Hãng sản xuất":
-                        selectParts.Append(", hsx.TenHangSX AS [Hãng sản xuất]");
-                        fromParts.AppendLine(" JOIN HangSX hsx ON h.MaHangSX = hsx.MaHangSX");
-                        groupParts.Append(", hsx.TenHangSX");
-                        break;
-                    case "Loại xe":
-                        selectParts.Append(", lx.TenLoai AS [Loại xe]");
-                        fromParts.AppendLine(" JOIN TheLoai lx ON h.MaLoai = lx.MaLoai");
-                        groupParts.Append(", lx.TenLoai");
-                        break;
-                    case "Màu sắc":
-                        selectParts.Append(", ms.TenMau AS [Màu sắc]");
-                        fromParts.AppendLine(" JOIN MauSac ms ON h.MaMau = ms.MaMau");
-                        groupParts.Append(", ms.TenMau");
-                        break;
-                    case "Đời xe":
-                        selectParts.Append(", dx.TenDoi AS [Đời xe]");
-                        fromParts.AppendLine(" JOIN DoiXe dx ON h.MaDoi = dx.MaDoi");
-                        groupParts.Append(", dx.TenDoi");
-                        break;
-                    case "Số chỗ ngồi":
-                        selectParts.Append(", scn.TenSoCho AS [Số chỗ]");
-                        fromParts.AppendLine(" JOIN SoChoNgoi scn ON h.MaSoCho = scn.MaSoCho");
-                        groupParts.Append(", scn.TenSoCho");
-                        break;
-                    case "Nước sản xuất":
-                        selectParts.Append(", nsx.TenNuocSX AS [Nước SX]");
-                        fromParts.AppendLine(" JOIN NuocSX nsx ON h.MaNuocSX = nsx.MaNuocSX");
-                        groupParts.Append(", nsx.TenNuocSX");
-                        break;
-                    case "Tình trạng":
-                        selectParts.Append(", tt.TenTinhTrang AS [Tình trạng]");
-                        fromParts.AppendLine(" JOIN TinhTrang tt ON h.MaTinhTrang = tt.MaTinhTrang");
-                        groupParts.Append(", tt.TenTinhTrang");
-                        break;
-                }
-            }
-
-            // --- Ghép toàn bộ lại ---
-            string select = $"SELECT {selectParts.ToString()}, SUM(ct.SoLuong) AS [Số lượng nhập], sum(h.SoLuong) AS [Số lượng tồn]";
-            string group = $"GROUP BY {groupParts.ToString()}";
-            string order = "ORDER BY [Số lượng tồn] DESC";
-
-            string sql = $"{select} {fromParts.ToString()} {where} {group} {order}";
-
-            DataTable data = dt.ExecuteQuery(sql);
-            dgvChiTiet.DataSource = data;
-
-            LoadChartTonKho(data);
         }
 
         public void LoadChartTonKho(DataTable data)
@@ -199,8 +243,7 @@ namespace BTLQuanLyBanOTo.BaoCaoThongKe
             foreach (DataRow row in data.Rows)
             {
                 string label = row[nameCol].ToString();
-                double value = 0;
-                double.TryParse(row[valueCol].ToString(), out value);
+                double value = row[valueCol] != DBNull.Value ? Convert.ToDouble(row[valueCol]) : 0d;
                 series.Points.AddXY(label, value);
             }
 
@@ -228,6 +271,8 @@ namespace BTLQuanLyBanOTo.BaoCaoThongKe
 
         private void btnBoLoc_Click(object sender, EventArgs e)
         {
+            dtpTuNgay.Value = DateTime.Today;
+            dtpDenNgay.Value = DateTime.Today;
             cboTG.SelectedIndex = 0;
             cboNV.SelectedIndex = -1;
             cboNV.Text = "";
@@ -238,66 +283,140 @@ namespace BTLQuanLyBanOTo.BaoCaoThongKe
             LoadDGV();
         }
 
-        private void btnXuat_Click(object sender, EventArgs e)
+        private static string GetExcelColumnName(int columnNumber)
         {
-            Excel.Application app = null;
-            Excel.Workbook wb = null;
-            Excel.Worksheet ws = null;
+            string columnName = string.Empty;
+            while (columnNumber > 0)
+            {
+                int modulo = (columnNumber - 1) % 26;
+                columnName = Convert.ToChar('A' + modulo) + columnName;
+                columnNumber = (columnNumber - modulo) / 26;
+            }
+            return columnName;
+        }
+
+        private static void ReleaseComObject<T>(ref T obj) where T : class
+        {
+            if (obj == null)
+            {
+                return;
+            }
 
             try
             {
-                if (dgvChiTiet.Rows.Count == 0)
+                if (Marshal.IsComObject(obj))
                 {
-                    MessageBox.Show("Không có dữ liệu để xuất!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    return;
+                    Marshal.ReleaseComObject(obj);
                 }
+            }
+            catch
+            {
+            }
+            finally
+            {
+                obj = null;
+            }
+        }
 
-                //Khởi tạo SaveFileDialog
-                SaveFileDialog sfd = new SaveFileDialog
+        private void btnXuat_Click(object sender, EventArgs e)
+        {
+            int colCount = dgvChiTiet.Columns.Count;
+            var exportRows = new List<DataGridViewRow>();
+            foreach (DataGridViewRow row in dgvChiTiet.Rows)
+            {
+                if (!row.IsNewRow)
                 {
-                    Filter = "Excel Workbook|*.xlsx",
-                    Title = "Xuất báo cáo tồn kho ra Excel",
-                    FileName = "BaoCaoTonKho_" + DateTime.Now.ToString("yyyyMMdd_HHmm") + ".xlsx"
-                };
+                    exportRows.Add(row);
+                }
+            }
 
-                if (sfd.ShowDialog() != DialogResult.OK) return;
+            if (colCount == 0 || exportRows.Count == 0)
+            {
+                MessageBox.Show("Không có dữ liệu để xuất!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
 
+            // Khởi tạo SaveFileDialog
+            SaveFileDialog sfd = new SaveFileDialog
+            {
+                Filter = "Excel Workbook|*.xlsx",
+                Title = "Xuất báo cáo tồn kho ra Excel",
+                FileName = "BaoCaoTonKho_" + DateTime.Now.ToString("yyyyMMdd_HHmm") + ".xlsx"
+            };
+
+            if (sfd.ShowDialog() != DialogResult.OK) return;
+
+            Excel.Application app = null;
+            Excel.Workbooks workbooks = null;
+            Excel.Workbook wb = null;
+            Excel.Worksheet ws = null;
+            Excel.Range titleRange = null;
+            Excel.Font titleFont = null;
+            Excel.Range headerRange = null;
+            Excel.Font headerFont = null;
+            Excel.Interior headerInterior = null;
+            Excel.Range dataRange = null;
+            Excel.Range usedRange = null;
+            Excel.Range usedColumns = null;
+            Excel.Borders usedBorders = null;
+            bool wbClosed = false;
+            bool appQuit = false;
+
+            try
+            {
                 app = new Excel.Application();
                 app.Visible = false;
-                wb = app.Workbooks.Add(Type.Missing);
+                app.DisplayAlerts = false;
+                workbooks = app.Workbooks;
+                wb = workbooks.Add(Type.Missing);
                 ws = (Excel.Worksheet)wb.ActiveSheet;
                 ws.Name = "BaoCaoTonKho";
-                //
-                Excel.Range title = ws.Range["A1", "E1"];
-                title.Merge();
-                title.Value = "BÁO CÁO TỒN KHO";
-                title.Font.Size = 18;
-                title.Font.Bold = true;
-                title.HorizontalAlignment = Excel.XlHAlign.xlHAlignCenter;
 
-                for (int i = 1; i <= dgvChiTiet.Columns.Count; i++)
+                string lastColName = GetExcelColumnName(colCount);
+
+                titleRange = ws.Range["A1", lastColName + "1"];
+                titleRange.Merge();
+                titleRange.Value = "BÁO CÁO TỒN KHO";
+                titleFont = titleRange.Font;
+                titleFont.Size = 18;
+                titleFont.Bold = true;
+                titleRange.HorizontalAlignment = Excel.XlHAlign.xlHAlignCenter;
+
+                object[,] headerValues = new object[1, colCount];
+                for (int i = 0; i < colCount; i++)
                 {
-                    ws.Cells[3, i] = dgvChiTiet.Columns[i - 1].HeaderText;
-                    ((Excel.Range)ws.Cells[3, i]).Font.Bold = true;
-                    ((Excel.Range)ws.Cells[3, i]).Interior.Color = ColorTranslator.ToOle(Color.LightSkyBlue);
+                    headerValues[0, i] = dgvChiTiet.Columns[i].HeaderText;
                 }
+                headerRange = ws.Range["A3", lastColName + "3"];
+                headerRange.Value = headerValues;
+                headerFont = headerRange.Font;
+                headerFont.Bold = true;
+                headerInterior = headerRange.Interior;
+                headerInterior.Color = ColorTranslator.ToOle(Color.LightSkyBlue);
 
-                for (int i = 0; i < dgvChiTiet.Rows.Count; i++)
+                object[,] rowValues = new object[exportRows.Count, colCount];
+                for (int i = 0; i < exportRows.Count; i++)
                 {
-                    for (int j = 0; j < dgvChiTiet.Columns.Count; j++)
+                    for (int j = 0; j < colCount; j++)
                     {
-                        ws.Cells[i + 4, j + 1] = dgvChiTiet.Rows[i].Cells[j].Value?.ToString();
+                        rowValues[i, j] = exportRows[i].Cells[j].Value?.ToString() ?? string.Empty;
                     }
                 }
+                dataRange = ws.Range["A4", lastColName + (3 + exportRows.Count)];
+                dataRange.Value = rowValues;
 
-                Excel.Range usedRange = ws.UsedRange;
-                usedRange.Columns.AutoFit();
-                usedRange.Borders.LineStyle = Excel.XlLineStyle.xlContinuous;
+                usedRange = ws.UsedRange;
+                usedColumns = usedRange.Columns;
+                usedColumns.AutoFit();
+                usedBorders = usedRange.Borders;
+                usedBorders.LineStyle = Excel.XlLineStyle.xlContinuous;
 
                 // Lưu và đóng ứng dụng
                 wb.SaveAs(sfd.FileName);
                 wb.Close(false);
+                wbClosed = true;
                 app.Quit();
+                appQuit = true;
 
                 MessageBox.Show("Xuất báo cáo thành công!\n" + Path.GetFileName(sfd.FileName), "Thành công", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
@@ -307,10 +426,34 @@ namespace BTLQuanLyBanOTo.BaoCaoThongKe
             }
             finally
             {
-                if (ws != null) System.Runtime.InteropServices.Marshal.ReleaseComObject(ws);
-                if (wb != null) System.Runtime.InteropServices.Marshal.ReleaseComObject(wb);
-                if (app != null) System.Runtime.InteropServices.Marshal.ReleaseComObject(app);
+                ReleaseComObject(ref usedBorders);
+                ReleaseComObject(ref usedColumns);
+                ReleaseComObject(ref usedRange);
+                ReleaseComObject(ref dataRange);
+                ReleaseComObject(ref headerInterior);
+                ReleaseComObject(ref headerFont);
+                ReleaseComObject(ref headerRange);
+                ReleaseComObject(ref titleFont);
+                ReleaseComObject(ref titleRange);
+                ReleaseComObject(ref ws);
+
+                if (wb != null && !wbClosed)
+                {
+                    try { wb.Close(false); } catch { }
+                }
+                ReleaseComObject(ref wb);
+                ReleaseComObject(ref workbooks);
+
+                if (app != null && !appQuit)
+                {
+                    try { app.Quit(); } catch { }
+                }
+                ReleaseComObject(ref app);
+
                 GC.Collect();
+                GC.WaitForPendingFinalizers();
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
             }
         }
     }
