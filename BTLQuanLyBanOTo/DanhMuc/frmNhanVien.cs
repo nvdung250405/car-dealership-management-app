@@ -54,9 +54,13 @@ namespace BTLQuanLyBanOTo.DanhMuc
         {
             try
             {
-                string sql = @"SELECT nv.MaNV, nv.TenNV, nv.GioiTinh, nv.NgaySinh, nv.DienThoai, nv.DiaChi, cv.TenCV, nv.MatKhau, nv.TrangThai
+                string sql = @"SELECT nv.MaNV, nv.TenNV, nv.GioiTinh, nv.NgaySinh, nv.DienThoai, nv.DiaChi, nv.MaCV, cv.TenCV, nv.TrangThai
                              FROM NhanVien nv JOIN CongViec cv ON cv.MaCV = nv.MaCV";
                 dgvNhanVien.DataSource = dt.ExecuteQuery(sql);
+                if (dgvNhanVien.Columns["MaCV"] != null)
+                {
+                    dgvNhanVien.Columns["MaCV"].Visible = false;
+                }
             }
             catch (Exception ex)
             {
@@ -86,7 +90,16 @@ namespace BTLQuanLyBanOTo.DanhMuc
         private void btnThem_Click(object sender, EventArgs e)
         {
             reset();
-            txtMa.Text = TaoMaTuDong();
+            try
+            {
+                txtMa.Text = TaoMaTuDong();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Lỗi khi tạo mã tự động:\n" + ex.Message,
+                    "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
             btnSua.Enabled = false;
             btnXoa.Enabled = false;
             btnLuu.Enabled = true;
@@ -96,7 +109,7 @@ namespace BTLQuanLyBanOTo.DanhMuc
 
         private void btnSua_Click(object sender, EventArgs e)
         {
-            if (string.IsNullOrEmpty(txtMa.Text))
+            if (string.IsNullOrWhiteSpace(txtMa.Text))
             {
                 MessageBox.Show("Vui lòng chọn nhân viên cần sửa!",
                     "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -112,7 +125,7 @@ namespace BTLQuanLyBanOTo.DanhMuc
 
         private void btnXoa_Click(object sender, EventArgs e)
         {
-            if (string.IsNullOrEmpty(txtMa.Text))
+            if (string.IsNullOrWhiteSpace(txtMa.Text))
             {
                 MessageBox.Show("Vui lòng chọn nhân viên cần xóa!",
                     "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -134,48 +147,67 @@ namespace BTLQuanLyBanOTo.DanhMuc
         private string TaoMaTuDong()
         {
             string prefix = "NV";
+            int soThuTuMoi = 1;
+            int soChuSo = 4;
 
-            string sql = "SELECT MAX(MaNV) FROM NhanVien WHERE MaNV LIKE @prefix";
+            string sql = "SELECT MaNV FROM NhanVien WHERE MaNV LIKE @prefix";
             SqlParameter[] prms = new SqlParameter[] {
                 new SqlParameter("@prefix", prefix + "%")
             };
 
-            object result = dt.ExecuteScalar(sql, prms);
-            int soThuTuMoi = 1;
-            int soChuSo = 4;
-
-            if (result != null && result != DBNull.Value)
+            var tbl = dt.ExecuteQuery(sql, prms);
+            int maxSo = 0;
+            foreach (System.Data.DataRow row in tbl.Rows)
             {
-                string maLonNhat = result.ToString();
-
-                if (maLonNhat.StartsWith(prefix))
+                string ma = row[0]?.ToString() ?? "";
+                if (ma.StartsWith(prefix) && int.TryParse(ma.Substring(prefix.Length), out int soHienTai) && soHienTai > maxSo)
                 {
-                    string soCuoi = maLonNhat.Substring(prefix.Length);
-
-                    if (int.TryParse(soCuoi, out int soHienTai))
-                    {
-                        soThuTuMoi = soHienTai + 1;
-                    }
+                    maxSo = soHienTai;
                 }
             }
+            soThuTuMoi = maxSo + 1;
 
-            string maMoi = prefix + soThuTuMoi.ToString("D" + soChuSo);
-
-            return maMoi;
+            return prefix + soThuTuMoi.ToString("D" + soChuSo);
         }
 
         private void btnLuu_Click(object sender, EventArgs e)
         {
+            if (action != "add" && action != "edit" && action != "delete") return;
+
             try
             {
+                if (string.IsNullOrWhiteSpace(txtMa.Text))
+                {
+                    MessageBox.Show("Vui lòng nhập đầy đủ thông tin!",
+                        "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                if (action == "delete")
+                {
+                    DialogResult dr = MessageBox.Show("Bạn có chắc muốn xóa nhân viên này?",
+                        "Xác nhận", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                    if (dr == DialogResult.No) return;
+
+                    string sql = "DELETE FROM NhanVien WHERE MaNV=@ma";
+                    int r = dt.ExecuteNonQuery(sql, new SqlParameter[]
+                    {
+                        new SqlParameter("@ma", txtMa.Text.Trim())
+                    });
+                    MessageBox.Show(r > 0 ? "Xóa thành công!" : "Xóa thất bại!",
+                        "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    LoadDGV();
+                    reset();
+                    return;
+                }
+
                 // Kiểm tra trống
-                if (string.IsNullOrEmpty(txtMa.Text) ||
-                    string.IsNullOrEmpty(txtTen.Text) ||
+                if (string.IsNullOrWhiteSpace(txtTen.Text) ||
                     cboChucVu.SelectedIndex == -1 ||
+                    cboChucVu.SelectedValue == null ||
                     (!radNam.Checked && !radNu.Checked) ||
-                    string.IsNullOrEmpty(txtDienThoai.Text) ||
-                    string.IsNullOrEmpty(txtDiaChi.Text) ||
-                    string.IsNullOrEmpty(txtMK.Text) ||
+                    string.IsNullOrWhiteSpace(txtDienThoai.Text) ||
+                    string.IsNullOrWhiteSpace(txtDiaChi.Text) ||
                     (radHD.Checked == false && radKHD.Checked == false))
                 {
                     MessageBox.Show("Vui lòng nhập đầy đủ thông tin!",
@@ -183,8 +215,16 @@ namespace BTLQuanLyBanOTo.DanhMuc
                     return;
                 }
 
+                if (action == "add" && string.IsNullOrWhiteSpace(txtMK.Text))
+                {
+                    MessageBox.Show("Vui lòng nhập mật khẩu cho nhân viên mới!",
+                        "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    txtMK.Focus();
+                    return;
+                }
+
                 // Kiểm tra tuổi
-                if (dtpNgaySinh.Value.Date > DateTime.Now.AddYears(-18))
+                if (dtpNgaySinh.Value.Date > DateTime.Today.AddYears(-18))
                 {
                     MessageBox.Show("Nhân viên phải đủ 18 tuổi!",
                         "Lỗi dữ liệu", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -238,8 +278,12 @@ namespace BTLQuanLyBanOTo.DanhMuc
 
                 if (action == "edit")
                 {
-                    string sql = "UPDATE NhanVien SET TenNV=@ten, GioiTinh=@gt, NgaySinh=@ns, DienThoai=@dt, DiaChi=@dc, MaCV=@macv, MatKhau=@mk, TrangThai=@tt WHERE MaNV=@ma";
-                    int r = dt.ExecuteNonQuery(sql, new SqlParameter[]
+                    bool hasNewPassword = !string.IsNullOrWhiteSpace(txtMK.Text);
+                    string sql = hasNewPassword
+                        ? "UPDATE NhanVien SET TenNV=@ten, GioiTinh=@gt, NgaySinh=@ns, DienThoai=@dt, DiaChi=@dc, MaCV=@macv, MatKhau=@mk, TrangThai=@tt WHERE MaNV=@ma"
+                        : "UPDATE NhanVien SET TenNV=@ten, GioiTinh=@gt, NgaySinh=@ns, DienThoai=@dt, DiaChi=@dc, MaCV=@macv, TrangThai=@tt WHERE MaNV=@ma";
+
+                    var prms = new System.Collections.Generic.List<SqlParameter>
                     {
                         new SqlParameter("@ma", txtMa.Text.Trim()),
                         new SqlParameter("@ten", txtTen.Text.Trim()),
@@ -248,26 +292,16 @@ namespace BTLQuanLyBanOTo.DanhMuc
                         new SqlParameter("@dt", txtDienThoai.Text.Trim()),
                         new SqlParameter("@dc", txtDiaChi.Text.Trim()),
                         new SqlParameter("@macv", cboChucVu.SelectedValue),
-                        new SqlParameter("@mk", txtMK.Text.Trim()),
                         new SqlParameter("@tt", radHD.Checked==true? 1:0)
-                    });
+                    };
+                    if (hasNewPassword)
+                    {
+                        prms.Add(new SqlParameter("@mk", txtMK.Text.Trim()));
+                    }
+
+                    int r = dt.ExecuteNonQuery(sql, prms.ToArray());
 
                     MessageBox.Show(r > 0 ? "Sửa nhân viên thành công!" : "Sửa thất bại!",
-                        "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                }
-
-                if (action == "delete")
-                {
-                    DialogResult dr = MessageBox.Show("Bạn có chắc muốn xóa nhân viên này?",
-                        "Xác nhận", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-                    if (dr == DialogResult.No) return;
-
-                    string sql = "DELETE FROM NhanVien WHERE MaNV=@ma";
-                    int r = dt.ExecuteNonQuery(sql, new SqlParameter[]
-                    {
-                        new SqlParameter("@ma", txtMa.Text.Trim())
-                    });
-                    MessageBox.Show(r > 0 ? "Xóa thành công!" : "Xóa thất bại!",
                         "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
 
@@ -309,7 +343,7 @@ namespace BTLQuanLyBanOTo.DanhMuc
 
         private void dgvNhanVien_CellClick(object sender, DataGridViewCellEventArgs e)
         {
-            if (e.RowIndex < 0) return;
+            if (e.RowIndex < 0 || e.RowIndex >= dgvNhanVien.Rows.Count || dgvNhanVien.Rows[e.RowIndex].IsNewRow) return;
             try
             {
                 txtMa.Enabled = false;
@@ -324,14 +358,21 @@ namespace BTLQuanLyBanOTo.DanhMuc
                 var row = dgvNhanVien.Rows[e.RowIndex];
                 txtMa.Text = row.Cells["MaNV"].Value?.ToString();
                 txtTen.Text = row.Cells["TenNV"].Value?.ToString();
-                cboChucVu.SelectedValue = row.Cells["MaCV"].Value?.ToString();
+                object maCvObj = row.Cells["MaCV"].Value;
+                if (maCvObj != null && maCvObj != DBNull.Value)
+                    cboChucVu.SelectedValue = maCvObj.ToString();
+                else
+                    cboChucVu.SelectedIndex = -1;
                 string gt = row.Cells["GioiTinh"].Value?.ToString();
                 radNam.Checked = gt == "Nam";
                 radNu.Checked = gt == "Nữ";
-                dtpNgaySinh.Value = Convert.ToDateTime(row.Cells["NgaySinh"].Value);
+                object ngaySinhObj = row.Cells["NgaySinh"].Value;
+                dtpNgaySinh.Value = (ngaySinhObj != null && ngaySinhObj != DBNull.Value)
+                    ? Convert.ToDateTime(ngaySinhObj)
+                    : DateTime.Today.AddYears(-18);
                 txtDienThoai.Text = row.Cells["DienThoai"].Value?.ToString();
                 txtDiaChi.Text = row.Cells["DiaChi"].Value?.ToString();
-                txtMK.Text = row.Cells["MatKhau"].Value?.ToString();
+                txtMK.Text = "";
                 var trangThaiValue = row.Cells["TrangThai"].Value;
                 TrangThai_HienTai = (trangThaiValue != null && trangThaiValue != DBNull.Value) ? Convert.ToInt32(trangThaiValue) : 1;
                 radHD.Checked = (TrangThai_HienTai == 1);

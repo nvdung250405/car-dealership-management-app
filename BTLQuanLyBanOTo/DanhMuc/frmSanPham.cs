@@ -25,6 +25,31 @@ namespace BTLQuanLyBanOTo.DanhMuc
             LoadAllCBO();
         }
 
+        private void ClearProductImage()
+        {
+            var oldImg = picAnh.Image;
+            picAnh.Image = null;
+            oldImg?.Dispose();
+            picAnh.Tag = null;
+        }
+
+        private static object GetOptionalComboValue(ComboBox combo)
+        {
+            if (combo.SelectedIndex < 0 || combo.SelectedValue == null || combo.SelectedValue == DBNull.Value)
+                return DBNull.Value;
+            return combo.SelectedValue;
+        }
+
+        private static void SetComboSelectedValue(ComboBox combo, object value)
+        {
+            if (value == null || value == DBNull.Value || string.IsNullOrWhiteSpace(value.ToString()))
+            {
+                combo.SelectedIndex = -1;
+                return;
+            }
+            combo.SelectedValue = value;
+        }
+
         private void reset()
         {
             txtMa.Text = "";
@@ -43,8 +68,7 @@ namespace BTLQuanLyBanOTo.DanhMuc
             cboNuocSX.SelectedIndex = -1;
             cboTinhTrang.SelectedIndex = -1;
 
-            picAnh.Image = null;
-            picAnh.Tag = null;
+            ClearProductImage();
 
             btnThem.Enabled = true;
             btnSua.Enabled = false;
@@ -82,13 +106,12 @@ namespace BTLQuanLyBanOTo.DanhMuc
                 dgvSanPham.DataSource = dt.ExecuteQuery(sql);
 
                 // Ẩn các mã liên kết
-                dgvSanPham.Columns["MaHangSX"].Visible = false;
-                dgvSanPham.Columns["MaLoai"].Visible = false;
-                dgvSanPham.Columns["MaMau"].Visible = false;
-                dgvSanPham.Columns["MaDoi"].Visible = false;
-                dgvSanPham.Columns["MaSoCho"].Visible = false;
-                dgvSanPham.Columns["MaNuocSX"].Visible = false;
-                dgvSanPham.Columns["MaTinhTrang"].Visible = false;
+                string[] hiddenCols = { "MaHangSX", "MaLoai", "MaMau", "MaDoi", "MaSoCho", "MaNuocSX", "MaTinhTrang" };
+                foreach (string colName in hiddenCols)
+                {
+                    if (dgvSanPham.Columns[colName] != null)
+                        dgvSanPham.Columns[colName].Visible = false;
+                }
             }
             catch (Exception ex)
             {
@@ -124,36 +147,58 @@ namespace BTLQuanLyBanOTo.DanhMuc
 
         private void btnAnh_Click(object sender, EventArgs e)
         {
-            OpenFileDialog ofd = new OpenFileDialog()
+            using (OpenFileDialog ofd = new OpenFileDialog()
             {
                 Filter = "Ảnh (*.jpg;*.jpeg;*.png;*.gif;*.bmp)|*.jpg;*.jpeg;*.png;*.gif;*.bmp",
                 Title = "Chọn ảnh sản phẩm"
-            };
-
-            if (ofd.ShowDialog() == DialogResult.OK)
+            })
             {
-                try
+                if (ofd.ShowDialog() == DialogResult.OK)
                 {
-                    string src = ofd.FileName;
-                    string fileName = Path.GetFileName(src);
-                    string folder = Path.Combine(Application.StartupPath, "Images", "Oto");
-
-                    if (!Directory.Exists(folder))
-                        Directory.CreateDirectory(folder);
-
-                    string dest = Path.Combine(folder, fileName);
-                    if (src != dest) File.Copy(src, dest, true);
-
-                    using (var temp = Image.FromFile(dest))
+                    try
                     {
-                        picAnh.Image = new Bitmap(temp);
-                    }
+                        string src = Path.GetFullPath(ofd.FileName);
+                        string rawName = Path.GetFileName(src);
+                        string folder = Path.Combine(Application.StartupPath, "Images", "Oto");
 
-                    picAnh.Tag = fileName;
-                }
-                catch (Exception ex)
-                {
-                    MessageBox.Show("Lỗi khi xử lý ảnh:\n" + ex.Message, "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        if (!Directory.Exists(folder))
+                            Directory.CreateDirectory(folder);
+
+                        string ext = Path.GetExtension(rawName);
+                        string nameNoExt = Path.GetFileNameWithoutExtension(rawName);
+                        int maxRawBaseLen = Math.Max(1, 255 - ext.Length);
+                        if (nameNoExt.Length > maxRawBaseLen)
+                            nameNoExt = nameNoExt.Substring(0, maxRawBaseLen);
+                        string fileName = nameNoExt + ext;
+                        string dest = Path.GetFullPath(Path.Combine(folder, fileName));
+
+                        using (var temp = Image.FromFile(src))
+                        {
+                            if (!string.Equals(src, dest, StringComparison.OrdinalIgnoreCase))
+                            {
+                                if (File.Exists(dest))
+                                {
+                                    string suffix = "_" + Guid.NewGuid().ToString("N").Substring(0, 8);
+                                    int maxDedupBaseLen = Math.Max(1, 255 - suffix.Length - ext.Length);
+                                    if (nameNoExt.Length > maxDedupBaseLen)
+                                        nameNoExt = nameNoExt.Substring(0, maxDedupBaseLen);
+                                    fileName = nameNoExt + suffix + ext;
+                                    dest = Path.GetFullPath(Path.Combine(folder, fileName));
+                                }
+                                File.Copy(src, dest, false);
+                            }
+
+                            var oldImg = picAnh.Image;
+                            picAnh.Image = new Bitmap(temp);
+                            oldImg?.Dispose();
+                        }
+
+                        picAnh.Tag = fileName;
+                    }
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show("Lỗi khi xử lý ảnh:\n" + ex.Message, "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    }
                 }
             }
         }
@@ -161,39 +206,40 @@ namespace BTLQuanLyBanOTo.DanhMuc
         private string TaoMaTuDong()
         {
             string prefix = "SP";
+            int soThuTuMoi = 1;
+            int soChuSo = 4;
 
-            string sql = "SELECT MAX(MaHang) FROM DanhMucHang WHERE MaHang LIKE @prefix";
+            string sql = "SELECT MaHang FROM DanhMucHang WHERE MaHang LIKE @prefix";
             SqlParameter[] prms = new SqlParameter[] {
                 new SqlParameter("@prefix", prefix + "%")
             };
 
-            object result = dt.ExecuteScalar(sql, prms);
-            int soThuTuMoi = 1;
-            int soChuSo = 4;
-
-            if (result != null && result != DBNull.Value)
+            var tbl = dt.ExecuteQuery(sql, prms);
+            int maxSo = 0;
+            foreach (System.Data.DataRow row in tbl.Rows)
             {
-                string maLonNhat = result.ToString();
-
-                if (maLonNhat.StartsWith(prefix))
+                string ma = row[0]?.ToString() ?? "";
+                if (ma.StartsWith(prefix) && int.TryParse(ma.Substring(prefix.Length), out int soHienTai) && soHienTai > maxSo)
                 {
-                    string soCuoi = maLonNhat.Substring(prefix.Length);
-
-                    if (int.TryParse(soCuoi, out int soHienTai))
-                    {
-                        soThuTuMoi = soHienTai + 1;
-                    }
+                    maxSo = soHienTai;
                 }
             }
+            soThuTuMoi = maxSo + 1;
 
-            string maMoi = prefix + soThuTuMoi.ToString("D" + soChuSo);
-
-            return maMoi;
+            return prefix + soThuTuMoi.ToString("D" + soChuSo);
         }
         private void btnThem_Click(object sender, EventArgs e)
         {
             reset();
-            txtMa.Text = TaoMaTuDong();
+            try
+            {
+                txtMa.Text = TaoMaTuDong();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Lỗi khi tạo mã tự động:\n" + ex.Message, "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
             btnLuu.Enabled = true;
             btnBoQua.Enabled = true;
             numSoLuong.ReadOnly = true;
@@ -202,7 +248,7 @@ namespace BTLQuanLyBanOTo.DanhMuc
 
         private void btnSua_Click(object sender, EventArgs e)
         {
-            if (string.IsNullOrEmpty(txtMa.Text))
+            if (string.IsNullOrWhiteSpace(txtMa.Text))
             {
                 MessageBox.Show("Vui lòng chọn bản ghi cần sửa!",
                     "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -218,7 +264,7 @@ namespace BTLQuanLyBanOTo.DanhMuc
 
         private void btnXoa_Click(object sender, EventArgs e)
         {
-            if (string.IsNullOrEmpty(txtMa.Text))
+            if (string.IsNullOrWhiteSpace(txtMa.Text))
             {
                 MessageBox.Show("Vui lòng chọn bản ghi cần xóa!",
                     "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -239,25 +285,59 @@ namespace BTLQuanLyBanOTo.DanhMuc
 
         private void btnLuu_Click(object sender, EventArgs e)
         {
+            if (action != "add" && action != "edit" && action != "delete") return;
+
             try
             {
+                if (string.IsNullOrWhiteSpace(txtMa.Text))
+                {
+                    MessageBox.Show("Vui lòng nhập đầy đủ thông tin!", "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                if (action == "delete")
+                {
+                    DialogResult dr = MessageBox.Show("Bạn có chắc muốn xóa sản phẩm này?", "Xác nhận", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                    if (dr == DialogResult.No) return;
+
+                    string sql = "DELETE FROM DanhMucHang WHERE MaHang=@ma";
+                    int r = dt.ExecuteNonQuery(sql, new SqlParameter[]{
+                        new SqlParameter("@ma", txtMa.Text.Trim())
+                    });
+                    MessageBox.Show(r > 0 ? "Xóa thành công!" : "Xóa thất bại!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    LoadDGV();
+                    reset();
+                    return;
+                }
+
                 // Kiểm tra dữ liệu
-                if (string.IsNullOrEmpty(txtMa.Text) || string.IsNullOrEmpty(txtTen.Text) ||
-                    cboHangSX.SelectedIndex == -1 || cboLoaiXe.SelectedIndex == -1 ||
+                if (string.IsNullOrWhiteSpace(txtTen.Text) ||
+                    cboHangSX.SelectedIndex == -1 || cboHangSX.SelectedValue == null ||
+                    cboLoaiXe.SelectedIndex == -1 || cboLoaiXe.SelectedValue == null ||
                     (radHD.Checked == false && radKHD.Checked == false))
                 {
                     MessageBox.Show("Vui lòng nhập đầy đủ thông tin!", "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
 
-                if (!decimal.TryParse(txtDGN.Text, out decimal dgn) || !decimal.TryParse(txtDGB.Text, out decimal dgb))
+                if (!decimal.TryParse(txtDGN.Text.Trim(), out decimal dgn) || !decimal.TryParse(txtDGB.Text.Trim(), out decimal dgb))
                 {
                     MessageBox.Show("Đơn giá nhập và bán phải là số!", "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                if (dgn < 0 || dgb < 0)
+                {
+                    MessageBox.Show("Đơn giá nhập và đơn giá bán không được âm!", "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
                 if (dgb < dgn)
                 {
                     MessageBox.Show("Đơn giá bán phải lớn hơn hoặc bằng giá nhập!", "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                if (numSoLuong.Value < 0)
+                {
+                    MessageBox.Show("Số lượng không được âm!", "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
 
@@ -274,11 +354,11 @@ namespace BTLQuanLyBanOTo.DanhMuc
                     new SqlParameter("@anh", anh),
                     new SqlParameter("@ml", cboLoaiXe.SelectedValue),
                     new SqlParameter("@mhsx", cboHangSX.SelectedValue),
-                    new SqlParameter("@mm", cboMauSac.SelectedValue),
-                    new SqlParameter("@md", cboDoiXe.SelectedValue),
-                    new SqlParameter("@msc", cboSoCho.SelectedValue),
-                    new SqlParameter("@mnsx", cboNuocSX.SelectedValue),
-                    new SqlParameter("@mtt", cboTinhTrang.SelectedValue),
+                    new SqlParameter("@mm", GetOptionalComboValue(cboMauSac)),
+                    new SqlParameter("@md", GetOptionalComboValue(cboDoiXe)),
+                    new SqlParameter("@msc", GetOptionalComboValue(cboSoCho)),
+                    new SqlParameter("@mnsx", GetOptionalComboValue(cboNuocSX)),
+                    new SqlParameter("@mtt", GetOptionalComboValue(cboTinhTrang)),
                     new SqlParameter("@tt", radHD.Checked==true? 1:0)
                 };
 
@@ -305,18 +385,6 @@ namespace BTLQuanLyBanOTo.DanhMuc
                     MessageBox.Show(r > 0 ? "Sửa thành công!" : "Sửa thất bại!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
 
-                if (action == "delete")
-                {
-                    DialogResult dr = MessageBox.Show("Bạn có chắc muốn xóa sản phẩm này?", "Xác nhận", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-                    if (dr == DialogResult.No) return;
-
-                    string sql = "DELETE FROM DanhMucHang WHERE MaHang=@ma";
-                    int r = dt.ExecuteNonQuery(sql, new SqlParameter[]{
-                        new SqlParameter("@ma", txtMa.Text)
-                    });
-                    MessageBox.Show(r > 0 ? "Xóa thành công!" : "Xóa thất bại!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                }
-
                 LoadDGV();
                 reset();
             }
@@ -335,11 +403,12 @@ namespace BTLQuanLyBanOTo.DanhMuc
 
         private void dgvSanPham_CellClick(object sender, DataGridViewCellEventArgs e)
         {
-            if (e.RowIndex < 0) return;
+            if (e.RowIndex < 0 || e.RowIndex >= dgvSanPham.Rows.Count || dgvSanPham.Rows[e.RowIndex].IsNewRow) return;
 
             try
             {
                 txtMa.Enabled = false;
+                numSoLuong.ReadOnly = false;
                 btnSua.Enabled = true;
                 btnXoa.Enabled = true;
                 btnBoQua.Enabled = true;
@@ -350,36 +419,55 @@ namespace BTLQuanLyBanOTo.DanhMuc
                 var row = dgvSanPham.Rows[e.RowIndex];
                 txtMa.Text = row.Cells["MaHang"].Value?.ToString();
                 txtTen.Text = row.Cells["TenHang"].Value?.ToString();
-                numSoLuong.Value = Convert.ToDecimal(row.Cells["SoLuong"].Value ?? 0);
+
+                object slVal = row.Cells["SoLuong"].Value;
+                decimal soLuong = (slVal != null && slVal != DBNull.Value) ? Convert.ToDecimal(slVal) : 0;
+                if (soLuong < numSoLuong.Minimum) soLuong = numSoLuong.Minimum;
+                if (soLuong > numSoLuong.Maximum) numSoLuong.Maximum = soLuong;
+                numSoLuong.Value = soLuong;
+
                 txtDGN.Text = row.Cells["DonGiaNhap"].Value?.ToString();
                 txtDGB.Text = row.Cells["DonGiaBan"].Value?.ToString();
                 txtTGBH.Text = row.Cells["ThoiGianBaoHanh"].Value?.ToString();
 
-                cboHangSX.SelectedValue = row.Cells["MaHangSX"].Value;
-                cboLoaiXe.SelectedValue = row.Cells["MaLoai"].Value;
-                cboMauSac.SelectedValue = row.Cells["MaMau"].Value;
-                cboDoiXe.SelectedValue = row.Cells["MaDoi"].Value;
-                cboSoCho.SelectedValue = row.Cells["MaSoCho"].Value;
-                cboNuocSX.SelectedValue = row.Cells["MaNuocSX"].Value;
-                cboTinhTrang.SelectedValue = row.Cells["MaTinhTrang"].Value;
+                SetComboSelectedValue(cboHangSX, row.Cells["MaHangSX"].Value);
+                SetComboSelectedValue(cboLoaiXe, row.Cells["MaLoai"].Value);
+                SetComboSelectedValue(cboMauSac, row.Cells["MaMau"].Value);
+                SetComboSelectedValue(cboDoiXe, row.Cells["MaDoi"].Value);
+                SetComboSelectedValue(cboSoCho, row.Cells["MaSoCho"].Value);
+                SetComboSelectedValue(cboNuocSX, row.Cells["MaNuocSX"].Value);
+                SetComboSelectedValue(cboTinhTrang, row.Cells["MaTinhTrang"].Value);
 
                 string fileName = row.Cells["Anh"].Value?.ToString();
-                if (!string.IsNullOrEmpty(fileName))
+                if (!string.IsNullOrWhiteSpace(fileName))
                 {
                     string path = Path.Combine(Application.StartupPath, "Images", "Oto", fileName);
                     if (File.Exists(path))
                     {
-                        using (var imgTemp = Image.FromFile(path))
+                        try
                         {
-                            picAnh.Image = new Bitmap(imgTemp);
+                            using (var imgTemp = Image.FromFile(path))
+                            {
+                                var oldImg = picAnh.Image;
+                                picAnh.Image = new Bitmap(imgTemp);
+                                oldImg?.Dispose();
+                            }
+                            picAnh.Tag = fileName;
                         }
-                        picAnh.Tag = fileName;
+                        catch (Exception imgEx)
+                        {
+                            ClearProductImage();
+                            MessageBox.Show("Không thể tải ảnh sản phẩm:\n" + imgEx.Message, "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        }
                     }
                     else
                     {
-                        picAnh.Image = null;
-                        picAnh.Tag = null;
+                        ClearProductImage();
                     }
+                }
+                else
+                {
+                    ClearProductImage();
                 }
 
                 var trangThaiValue = row.Cells["TrangThai"].Value;
@@ -387,7 +475,10 @@ namespace BTLQuanLyBanOTo.DanhMuc
                 radHD.Checked = (TrangThai_HienTai == 1);
                 radKHD.Checked = (TrangThai_HienTai == 0);
             }
-            catch { }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Lỗi khi hiển thị dữ liệu:\n" + ex.Message, "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
 
         private void btnBoQua_Click(object sender, EventArgs e)

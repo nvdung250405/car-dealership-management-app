@@ -58,40 +58,41 @@ namespace BTLQuanLyBanOTo.DanhMuc.DanhMucChung
         private string TaoMaTuDong()
         {
             string prefix = "LX";
+            int soThuTuMoi = 1;
+            int soChuSo = 4;
 
-            string sql = "SELECT MAX(MaLoai) FROM TheLoai WHERE MaLoai LIKE @prefix";
+            string sql = "SELECT MaLoai FROM TheLoai WHERE MaLoai LIKE @prefix";
             SqlParameter[] prms = new SqlParameter[] {
                 new SqlParameter("@prefix", prefix + "%")
             };
 
-            object result = dt.ExecuteScalar(sql, prms);
-            int soThuTuMoi = 1;
-            int soChuSo = 4;
-
-            if (result != null && result != DBNull.Value)
+            var tbl = dt.ExecuteQuery(sql, prms);
+            int maxSo = 0;
+            foreach (System.Data.DataRow row in tbl.Rows)
             {
-                string maLonNhat = result.ToString();
-
-                if (maLonNhat.StartsWith(prefix))
+                string ma = row[0]?.ToString() ?? "";
+                if (ma.StartsWith(prefix) && int.TryParse(ma.Substring(prefix.Length), out int soHienTai) && soHienTai > maxSo)
                 {
-                    string soCuoi = maLonNhat.Substring(prefix.Length);
-
-                    if (int.TryParse(soCuoi, out int soHienTai))
-                    {
-                        soThuTuMoi = soHienTai + 1;
-                    }
+                    maxSo = soHienTai;
                 }
             }
+            soThuTuMoi = maxSo + 1;
 
-            string maMoi = prefix + soThuTuMoi.ToString("D" + soChuSo);
-
-            return maMoi;
+            return prefix + soThuTuMoi.ToString("D" + soChuSo);
         }
 
         private void btnThem_Click(object sender, EventArgs e)
         {
             reset();
-            txtMa.Text = TaoMaTuDong();
+            try
+            {
+                txtMa.Text = TaoMaTuDong();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Lỗi khi tạo mã tự động:\n" + ex.Message, "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
             btnLuu.Enabled = true;
             btnBoQua.Enabled = true;
             btnSua.Enabled = false;
@@ -101,7 +102,7 @@ namespace BTLQuanLyBanOTo.DanhMuc.DanhMucChung
 
         private void btnSua_Click(object sender, EventArgs e)
         {
-            if (string.IsNullOrEmpty(txtMa.Text))
+            if (string.IsNullOrWhiteSpace(txtMa.Text))
             {
                 MessageBox.Show("Vui lòng chọn bản ghi cần sửa!", "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
@@ -116,7 +117,7 @@ namespace BTLQuanLyBanOTo.DanhMuc.DanhMucChung
 
         private void btnXoa_Click(object sender, EventArgs e)
         {
-            if (string.IsNullOrEmpty(txtMa.Text))
+            if (string.IsNullOrWhiteSpace(txtMa.Text))
             {
                 MessageBox.Show("Vui lòng chọn bản ghi cần xóa!", "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
@@ -136,10 +137,35 @@ namespace BTLQuanLyBanOTo.DanhMuc.DanhMucChung
 
         private void btnLuu_Click(object sender, EventArgs e)
         {
+            if (action != "add" && action != "edit" && action != "delete") return;
+
             try
             {
+                if (string.IsNullOrWhiteSpace(txtMa.Text))
+                {
+                    MessageBox.Show("Vui lòng nhập đầy đủ thông tin!", "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                if (action == "delete")
+                {
+                    DialogResult dr = MessageBox.Show("Bạn có chắc muốn xóa bản ghi này?", "Xác nhận", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                    if (dr == DialogResult.No) return;
+
+                    string sql = "delete from TheLoai where MaLoai = @ma";
+                    int r = dt.ExecuteNonQuery(sql, new SqlParameter[]
+                    {
+                        new SqlParameter("@ma", txtMa.Text.Trim())
+                    });
+
+                    MessageBox.Show(r > 0 ? "Xóa thành công!" : "Xóa thất bại!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    LoadDGV();
+                    reset();
+                    return;
+                }
+
                 // Kiểm tra dữ liệu trống
-                if (string.IsNullOrEmpty(txtMa.Text) || string.IsNullOrEmpty(txtTen.Text) || (radHD.Checked == false && radKHD.Checked == false))
+                if (string.IsNullOrWhiteSpace(txtTen.Text) || (radHD.Checked == false && radKHD.Checked == false))
                 {
                     MessageBox.Show("Vui lòng nhập đầy đủ thông tin!", "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
@@ -165,7 +191,6 @@ namespace BTLQuanLyBanOTo.DanhMuc.DanhMucChung
                         new SqlParameter("@ma", txtMa.Text.Trim()),
                         new SqlParameter("@ten", txtTen.Text.Trim()),
                         new SqlParameter("@tt", radHD.Checked==true? 1:0)
-
                     });
 
                     MessageBox.Show(r > 0 ? "Thêm thành công!" : "Thêm thất bại!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -182,20 +207,6 @@ namespace BTLQuanLyBanOTo.DanhMuc.DanhMucChung
                     });
 
                     MessageBox.Show(r > 0 ? "Sửa thành công!" : "Sửa thất bại!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                }
-
-                if (action == "delete")
-                {
-                    DialogResult dr = MessageBox.Show("Bạn có chắc muốn xóa bản ghi này?", "Xác nhận", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-                    if (dr == DialogResult.No) return;
-
-                    string sql = "delete from TheLoai where MaLoai = @ma";
-                    int r = dt.ExecuteNonQuery(sql, new SqlParameter[]
-                    {
-                        new SqlParameter("@ma", txtMa.Text.Trim())
-                    });
-
-                    MessageBox.Show(r > 0 ? "Xóa thành công!" : "Xóa thất bại!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
 
                 LoadDGV();
@@ -235,7 +246,7 @@ namespace BTLQuanLyBanOTo.DanhMuc.DanhMucChung
 
         private void dgvLoaiXe_CellClick(object sender, DataGridViewCellEventArgs e)
         {
-            if (e.RowIndex < 0) return;
+            if (e.RowIndex < 0 || e.RowIndex >= dgvLoaiXe.Rows.Count || dgvLoaiXe.Rows[e.RowIndex].IsNewRow) return;
 
             try
             {

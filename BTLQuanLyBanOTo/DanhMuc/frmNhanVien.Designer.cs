@@ -167,6 +167,7 @@
             this.txtMK.Name = "txtMK";
             this.txtMK.Size = new System.Drawing.Size(226, 22);
             this.txtMK.TabIndex = 14;
+            this.txtMK.UseSystemPasswordChar = true;
             // 
             // txtDiaChi
             // 
