@@ -1,6 +1,7 @@
 using BTLQuanLyBanOTo.Classes;
 using BTLQuanLyBanOTo.DanhMuc;
 using System;
+using System.Collections.Generic;
 using System.Data;
 using System.Data.SqlClient;
 using System.Globalization;
@@ -17,8 +18,10 @@ namespace BTLQuanLyBanOTo.NghiepVu
             InitializeComponent();
         }
 
-        DataProcesser dt;
-        DataTable tblChiTietDonHang;
+        private DataProcesser dt;
+        private DataTable tblChiTietDonHang;
+        private string action = "";
+        private bool isLoadingForm = false;
 
         private void frmNhapHang_Load(object sender, EventArgs e)
         {
@@ -31,10 +34,8 @@ namespace BTLQuanLyBanOTo.NghiepVu
 
         public void LoadDGV()
         {
-            //khỏi tạo bảng tạm
             tblChiTietDonHang = new DataTable();
 
-            //định nghĩa các cột
             tblChiTietDonHang.Columns.Add("MaHang", typeof(string));
             tblChiTietDonHang.Columns.Add("TenHang", typeof(string));
             tblChiTietDonHang.Columns.Add("SoLuong", typeof(int));
@@ -42,86 +43,128 @@ namespace BTLQuanLyBanOTo.NghiepVu
             tblChiTietDonHang.Columns.Add("GiamGia", typeof(decimal));
             tblChiTietDonHang.Columns.Add("ThanhTien", typeof(decimal));
 
-            //gán cho dgv
             dgvGioHang.DataSource = tblChiTietDonHang;
 
-            //định dạng cột
+            dgvGioHang.AllowUserToAddRows = false;
+            dgvGioHang.ReadOnly = true;
+            dgvGioHang.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+
             dgvGioHang.Columns["MaHang"].HeaderText = "Mã hàng";
             dgvGioHang.Columns["TenHang"].HeaderText = "Tên hàng";
             dgvGioHang.Columns["SoLuong"].HeaderText = "Số lượng";
             dgvGioHang.Columns["DonGia"].HeaderText = "Đơn giá";
-            dgvGioHang.Columns["GiamGia"].HeaderText = "Giảm giá";
+            dgvGioHang.Columns["GiamGia"].HeaderText = "Giảm giá (%)";
             dgvGioHang.Columns["ThanhTien"].HeaderText = "Thành tiền";
+            dgvGioHang.Columns["DonGia"].DefaultCellStyle.Format = "N2";
+            dgvGioHang.Columns["GiamGia"].DefaultCellStyle.Format = "N2";
+            dgvGioHang.Columns["ThanhTien"].DefaultCellStyle.Format = "N2";
             dgvGioHang.Columns["TenHang"].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
         }
 
         public void LoadCBO(ComboBox cbo, string sql, string displayMember, string valueMember)
         {
-            DataTable tbl = dt.ExecuteQuery(sql);
-            cbo.DataSource = tbl;
-            cbo.DisplayMember = displayMember;
-            cbo.ValueMember = valueMember;
-            cbo.SelectedIndex = -1;
+            NghiepVuHelper.LoadComboBox(dt, cbo, sql, displayMember, valueMember);
         }
 
         public void LoadCBOTimKiem()
         {
-            string sqlTim = "SELECT SoHDN FROM HoaDonNhap order by SoHDN desc";
-            DataTable tblTim = dt.ExecuteQuery(sqlTim);
-            cboTimKiem.DataSource = tblTim;
-            cboTimKiem.DisplayMember = "SoHDN";
-            cboTimKiem.ValueMember = "SoHDN";
-            cboTimKiem.SelectedIndex = -1;
+            string sqlTim = "SELECT SoHDN FROM HoaDonNhap ORDER BY SoHDN DESC";
+            LoadCBO(cboTimKiem, sqlTim, "SoHDN", "SoHDN");
         }
 
         public void LoadAllCBO()
         {
-            //
-            //LoadCBO(cboMaNV, "SELECT MaNV, TenNV FROM NhanVien", "MaNV", "MaNV");
-            //
-            LoadCBO(cboMaNCC, "SELECT MaNCC, TenNCC FROM NhaCungCap where TrangThai = 1", "MaNCC", "MaNCC");
-            //
-            LoadCBO(cboMaSP, "SELECT MaHang, TenHang FROM DanhMucHang where TrangThai = 1", "MaHang", "MaHang");
-            //
+            LoadNhaCungCapCBO();
+            LoadSanPhamCBO();
             LoadCBOTimKiem();
+        }
+
+        private void LoadNhaCungCapCBO()
+        {
+            LoadCBO(cboMaNCC, "SELECT MaNCC, TenNCC FROM NhaCungCap WHERE TrangThai = 1", "MaNCC", "MaNCC");
+        }
+
+        private void LoadSanPhamCBO(bool includeCartItemsForEdit = false)
+        {
+            if (includeCartItemsForEdit && tblChiTietDonHang != null && tblChiTietDonHang.Rows.Count > 0)
+            {
+                var paramList = new List<SqlParameter>();
+                var inPlaceholders = new List<string>();
+                int index = 0;
+                foreach (DataRow row in tblChiTietDonHang.Rows)
+                {
+                    string paramName = "@cartMa" + index++;
+                    inPlaceholders.Add(paramName);
+                    paramList.Add(new SqlParameter(paramName, row["MaHang"].ToString()));
+                }
+
+                string sql = $@"SELECT MaHang, TenHang FROM DanhMucHang
+                                WHERE TrangThai = 1 OR MaHang IN ({string.Join(", ", inPlaceholders)})";
+                DataTable tbl = dt.ExecuteQuery(sql, paramList.ToArray());
+                cboMaSP.DisplayMember = "MaHang";
+                cboMaSP.ValueMember = "MaHang";
+                cboMaSP.DataSource = tbl;
+                cboMaSP.SelectedIndex = -1;
+                return;
+            }
+
+            LoadCBO(cboMaSP, "SELECT MaHang, TenHang FROM DanhMucHang WHERE TrangThai = 1", "MaHang", "MaHang");
         }
 
         public void resetGrbTTC()
         {
-            txtMa.Text = "";
-            dtpNgayNhap.Enabled = true;
-            dtpNgayNhap.Value = DateTime.Now;
+            bool previousLoading = isLoadingForm;
+            isLoadingForm = true;
+            try
+            {
+                txtMa.Text = "";
+                dtpNgayNhap.Enabled = true;
+                dtpNgayNhap.Value = DateTime.Now;
 
-            cboMaNV.DataSource = null;
-            cboMaNV.Items.Clear();
-            cboMaNV.Items.Add(frmMain.MaNV_DangNhap);
-            cboMaNV.SelectedIndex = 0;
-            cboMaNV.Enabled = false;
+                cboMaNV.DataSource = null;
+                cboMaNV.Items.Clear();
+                cboMaNV.Items.Add(frmMain.MaNV_DangNhap ?? "");
+                cboMaNV.SelectedIndex = 0;
+                cboMaNV.Enabled = false;
 
-            txtTenNV.Text = frmMain.TenNV_DangNhap;
-            txtTenNV.Enabled = false;
+                txtTenNV.Text = frmMain.TenNV_DangNhap ?? "";
+                txtTenNV.Enabled = false;
 
-            cboMaNCC.Enabled = true;
-            cboMaNCC.Text = "";
-            cboMaNCC.SelectedIndex = -1;
-            txtTenNCC.Text = "";
-            txtDiaChi.Text = "";
-            txtDienThoai.Text = "";
+                cboMaNCC.Enabled = true;
+                cboMaNCC.Text = "";
+                cboMaNCC.SelectedIndex = -1;
+                txtTenNCC.Text = "";
+                txtDiaChi.Text = "";
+                txtDienThoai.Text = "";
 
-            cboTimKiem.Text = "";
-            cboTimKiem.SelectedIndex = -1;
+                cboTimKiem.Text = "";
+                cboTimKiem.SelectedIndex = -1;
+            }
+            finally
+            {
+                isLoadingForm = previousLoading;
+            }
         }
 
         public void resetGrbCTMH()
         {
-            cboMaSP.Text = "";
-            cboMaSP.SelectedIndex = -1;
-            txtTenSP.Text = "";
-            txtDGN.Text = "0";
-            txtSLT.Text = "0";
-            numSLN.Value = 0;
-            txtGG.Text = "0";
-            txtTT.Text = "0";
+            bool previousLoading = isLoadingForm;
+            isLoadingForm = true;
+            try
+            {
+                cboMaSP.Text = "";
+                cboMaSP.SelectedIndex = -1;
+                txtTenSP.Text = "";
+                txtDGN.Text = "0";
+                txtSLT.Text = "0";
+                numSLN.Value = 0;
+                txtGG.Text = "0";
+                txtTT.Text = NghiepVuHelper.FormatMoney(0m);
+            }
+            finally
+            {
+                isLoadingForm = previousLoading;
+            }
         }
 
         public void resetDGV()
@@ -130,23 +173,21 @@ namespace BTLQuanLyBanOTo.NghiepVu
             {
                 tblChiTietDonHang.Clear();
             }
-            txtTongTien.Text = "0";
+            txtTongTien.Text = NghiepVuHelper.FormatMoney(0m);
         }
 
         public void resetBtn()
         {
-            //ẩn
             btnSua.Enabled = false;
             btnXoa.Enabled = false;
             btnLuu.Enabled = false;
             btnBoQua.Enabled = false;
             btnIn.Enabled = false;
             btnTimKiem.Enabled = false;
-            //btnHuy.Enabled = false;
             btnThemSP.Enabled = false;
+            btnSuaSP.Enabled = false;
             btnXoaSP.Enabled = false;
 
-            //hiện
             btnThem.Enabled = true;
         }
 
@@ -159,34 +200,41 @@ namespace BTLQuanLyBanOTo.NghiepVu
             action = "";
         }
 
-        private string action = "";
-
         private void btnThem_Click(object sender, EventArgs e)
         {
             reset();
+            LoadSanPhamCBO();
             txtMa.Text = TaoMaDonHang();
 
-            //ẩn
+            btnThem.Enabled = false;
             btnSua.Enabled = false;
             btnXoa.Enabled = false;
-            //hiện
+            btnIn.Enabled = false;
+
             btnThemSP.Enabled = true;
             btnLuu.Enabled = true;
             btnBoQua.Enabled = true;
-            btnIn.Enabled = true;
 
             action = "add";
         }
 
         private void btnSua_Click(object sender, EventArgs e)
         {
+            if (string.IsNullOrWhiteSpace(txtMa.Text))
+            {
+                MessageBox.Show("Vui lòng chọn hóa đơn cần sửa!", "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
             action = "edit";
-            //ẩn
+            LoadSanPhamCBO(includeCartItemsForEdit: true);
+
             txtMa.Enabled = false;
             btnXoa.Enabled = false;
             btnThem.Enabled = false;
+            btnSua.Enabled = false;
             btnIn.Enabled = false;
-            //hiện
+
             btnThemSP.Enabled = true;
             btnLuu.Enabled = true;
             btnBoQua.Enabled = true;
@@ -194,71 +242,63 @@ namespace BTLQuanLyBanOTo.NghiepVu
 
         private void btnXoa_Click(object sender, EventArgs e)
         {
+            if (string.IsNullOrWhiteSpace(txtMa.Text))
+            {
+                MessageBox.Show("Vui lòng chọn hóa đơn cần xóa!", "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
             action = "delete";
-            //ẩn
             txtMa.Enabled = false;
             btnSua.Enabled = false;
+            btnXoa.Enabled = false;
             btnThem.Enabled = false;
             btnIn.Enabled = false;
-            //hiện
+            btnThemSP.Enabled = false;
+            btnSuaSP.Enabled = false;
+            btnXoaSP.Enabled = false;
+
             btnLuu.Enabled = true;
             btnBoQua.Enabled = true;
         }
 
         private string TaoMaDonHang()
         {
-            string ngayHienTai = DateTime.Now.ToString("ddMMyyyy");
-            string prefix = "HĐN_" + ngayHienTai; // Ví dụ: HĐB_26102025
-
-            string sql = "SELECT MAX(SoHDN) FROM HoaDonNhap WHERE SoHDN LIKE @prefix";
-            SqlParameter[] prms = new SqlParameter[] {
-                new SqlParameter("@prefix", prefix + "%")
-            };
-
-            object result = dt.ExecuteScalar(sql, prms);
-
-            int soThuTuMoi = 1;
-
-            if (result != null && result != DBNull.Value)
-            {
-                string maLonNhat = result.ToString();
-                string soCuoi = maLonNhat.Substring(prefix.Length);
-
-                soThuTuMoi = int.Parse(soCuoi) + 1;
-            }
-
-            string maMoi = prefix + soThuTuMoi.ToString("D4");
-
-            return maMoi;
+            return NghiepVuHelper.GenerateOrderCode(dt, "HoaDonNhap", "SoHDN", "HĐN_");
         }
 
         private void cboMaNCC_SelectedIndexChanged(object sender, EventArgs e)
         {
-            if (cboMaNCC.SelectedIndex == -1) return;
+            if (isLoadingForm || cboMaNCC.SelectedIndex == -1 || cboMaNCC.SelectedValue == null || cboMaNCC.SelectedValue is DataRowView)
+            {
+                return;
+            }
 
-            string sql = "select * from NhaCungCap where MaNCC=@ma";
-            SqlParameter[] prms = new SqlParameter[] {
+            string sql = "SELECT TenNCC, DiaChi, DienThoai FROM NhaCungCap WHERE MaNCC = @ma";
+            SqlParameter[] prms = new SqlParameter[]
+            {
                 new SqlParameter("@ma", cboMaNCC.SelectedValue.ToString())
             };
-            DataTable tblKH = dt.ExecuteQuery(sql, prms);
+            DataTable tblNCC = dt.ExecuteQuery(sql, prms);
 
-            if (tblKH.Rows.Count > 0)
+            if (tblNCC.Rows.Count > 0)
             {
-                txtTenNCC.Text = tblKH.Rows[0]["TenNCC"].ToString();
-                txtDiaChi.Text = tblKH.Rows[0]["DiaChi"].ToString();
-                txtDienThoai.Text = tblKH.Rows[0]["DienThoai"].ToString();
+                txtTenNCC.Text = tblNCC.Rows[0]["TenNCC"].ToString();
+                txtDiaChi.Text = tblNCC.Rows[0]["DiaChi"].ToString();
+                txtDienThoai.Text = tblNCC.Rows[0]["DienThoai"].ToString();
             }
         }
 
         private void cboMaSP_SelectedIndexChanged(object sender, EventArgs e)
         {
-            if (cboMaSP.SelectedIndex == -1)
+            if (isLoadingForm || cboMaSP.SelectedIndex == -1 || cboMaSP.SelectedValue == null || cboMaSP.SelectedValue is DataRowView)
             {
                 return;
             }
 
-            string sql = "SELECT * FROM DanhMucHang WHERE MaHang = @ma";
-            SqlParameter[] prms = new SqlParameter[] {
+            string sql = "SELECT TenHang, DonGiaNhap, SoLuong FROM DanhMucHang WHERE MaHang = @ma";
+            SqlParameter[] prms = new SqlParameter[]
+            {
                 new SqlParameter("@ma", cboMaSP.SelectedValue.ToString())
             };
             DataTable tblSP = dt.ExecuteQuery(sql, prms);
@@ -270,131 +310,220 @@ namespace BTLQuanLyBanOTo.NghiepVu
                 if (donGiaNhapValue != DBNull.Value)
                 {
                     decimal donGiaNhap = Convert.ToDecimal(donGiaNhapValue);
-                    txtDGN.Text = donGiaNhap.ToString("N2");
+                    txtDGN.Text = donGiaNhap.ToString("N2", CultureInfo.CurrentCulture);
+                }
+                else
+                {
+                    txtDGN.Text = "0";
                 }
                 txtSLT.Text = tblSP.Rows[0]["SoLuong"].ToString();
+                TinhThanhTien();
             }
         }
 
         public void TinhThanhTien()
         {
-            decimal donGia = 0;
-            decimal giamGia = 0;
             int soLuongNhap = (int)numSLN.Value;
+            NghiepVuHelper.TryParseOptionalNonNegative(txtDGN.Text, out decimal donGia);
 
-            decimal.TryParse(txtDGN.Text, out donGia);
-            decimal.TryParse(txtGG.Text, out giamGia);
+            decimal giamGia = 0m;
+            if (NghiepVuHelper.TryParseOptionalNonNegative(txtGG.Text, out decimal parsedDiscount))
+            {
+                giamGia = parsedDiscount > 100m ? 100m : parsedDiscount;
+            }
 
-            decimal thanhTien = (soLuongNhap * donGia) - giamGia;
-            txtTT.Text = string.Format("{0:N2} VNĐ", thanhTien);
+            decimal thanhTien = NghiepVuHelper.CalculateLineTotal(soLuongNhap, donGia, giamGia);
+            txtTT.Text = NghiepVuHelper.FormatMoney(thanhTien);
         }
 
         public void TinhTongTien()
         {
-            decimal tongTienHang = 0;
-
-            foreach (DataRow row in tblChiTietDonHang.Rows)
+            if (tblChiTietDonHang == null)
             {
-                tongTienHang += (decimal)row["ThanhTien"];
+                return;
             }
 
-            decimal tongCong = tongTienHang;
-
-            txtTongTien.Text = string.Format("{0:N2} VNĐ", tongCong);
+            decimal tongCong = NghiepVuHelper.CalculateOrderTotal(tblChiTietDonHang, 0m, 0m, out _, out _);
+            txtTongTien.Text = NghiepVuHelper.FormatMoney(tongCong);
         }
 
         private void txtDGN_TextChanged(object sender, EventArgs e)
         {
-            TinhThanhTien();
+            if (!isLoadingForm) TinhThanhTien();
         }
 
         private void numSLN_ValueChanged(object sender, EventArgs e)
         {
-            TinhThanhTien();
+            if (!isLoadingForm) TinhThanhTien();
         }
 
         private void txtGG_TextChanged(object sender, EventArgs e)
         {
-            TinhThanhTien();
+            if (!isLoadingForm) TinhThanhTien();
         }
 
-        private void btnThemSP_Click(object sender, EventArgs e)
+        private bool TryValidateLineInput(out string maHang, out string tenHang, out int soLuongNhap, out decimal donGia, out decimal giamGia, out decimal thanhTien)
         {
-            if (cboMaSP.SelectedIndex == -1)
+            maHang = "";
+            tenHang = "";
+            soLuongNhap = 0;
+            donGia = 0m;
+            giamGia = 0m;
+            thanhTien = 0m;
+
+            if (cboMaSP.SelectedIndex == -1 || cboMaSP.SelectedValue == null)
             {
                 MessageBox.Show("Bạn chưa chọn sản phẩm!", "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
+                return false;
             }
 
             if (numSLN.Value <= 0)
             {
-                MessageBox.Show("Số lượng bán phải lớn hơn 0!", "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show("Số lượng nhập phải lớn hơn 0!", "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 numSLN.Focus();
+                return false;
+            }
+
+            if (!NghiepVuHelper.TryParseOptionalNonNegative(txtDGN.Text, out donGia))
+            {
+                MessageBox.Show("Đơn giá nhập không hợp lệ!", "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
+
+            if (!NghiepVuHelper.TryParseOptionalNonNegative(txtGG.Text, out giamGia) || giamGia > 100m)
+            {
+                MessageBox.Show("Giảm giá (%) phải nằm trong khoảng từ 0 đến 100!", "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                txtGG.Focus();
+                return false;
+            }
+
+            maHang = cboMaSP.SelectedValue.ToString();
+            tenHang = txtTenSP.Text;
+            soLuongNhap = (int)numSLN.Value;
+            thanhTien = NghiepVuHelper.CalculateLineTotal(soLuongNhap, donGia, giamGia);
+            return true;
+        }
+
+        private void btnThemSP_Click(object sender, EventArgs e)
+        {
+            if (!TryValidateLineInput(out string maHang, out string tenHang, out int soLuongNhap, out decimal donGia, out decimal giamGia, out decimal thanhTien))
+            {
                 return;
             }
 
-            string maHang = cboMaSP.SelectedValue.ToString();
             foreach (DataRow row in tblChiTietDonHang.Rows)
             {
-                if (row["MaHang"].ToString() == maHang)
+                if (string.Equals(row["MaHang"].ToString(), maHang, StringComparison.OrdinalIgnoreCase))
                 {
                     MessageBox.Show("Sản phẩm này đã có trong giỏ hàng!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
             }
 
-            string tenHang = txtTenSP.Text;
-            int soLuongNhap = (int)numSLN.Value;
-
-            decimal donGia, giamGia, thanhTien;
-            decimal.TryParse(txtDGN.Text, out donGia);
-            decimal.TryParse(txtGG.Text, out giamGia);
-            decimal.TryParse(txtTT.Text, out thanhTien);
-
             tblChiTietDonHang.Rows.Add(maHang, tenHang, soLuongNhap, donGia, giamGia, thanhTien);
             MessageBox.Show("Đã thêm sản phẩm vào giỏ!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
             TinhTongTien();
             resetGrbCTMH();
+            btnSuaSP.Enabled = false;
+            btnXoaSP.Enabled = false;
         }
 
-        private void dgvGioHang_CellClick(object sender, DataGridViewCellEventArgs e)
+        private void btnSuaSP_Click(object sender, EventArgs e)
         {
-            if (e.RowIndex < 0) return;
+            if (dgvGioHang.CurrentRow == null || dgvGioHang.CurrentRow.Index < 0 || dgvGioHang.CurrentRow.IsNewRow)
+            {
+                MessageBox.Show("Vui lòng chọn sản phẩm trong giỏ hàng cần sửa!", "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
 
-            var row = dgvGioHang.Rows[e.RowIndex];
-            if (row.Cells["MaHang"].Value == null || string.IsNullOrWhiteSpace(row.Cells["MaHang"].Value.ToString()))
+            if (!TryValidateLineInput(out string maHang, out string tenHang, out int soLuongNhap, out decimal donGia, out decimal giamGia, out decimal thanhTien))
             {
                 return;
             }
 
-            if (e.RowIndex >= 0 && (action != "search" && action != "delete"))
+            int rowIndex = dgvGioHang.CurrentRow.Index;
+            for (int i = 0; i < tblChiTietDonHang.Rows.Count; i++)
             {
+                if (i != rowIndex && string.Equals(tblChiTietDonHang.Rows[i]["MaHang"].ToString(), maHang, StringComparison.OrdinalIgnoreCase))
+                {
+                    MessageBox.Show("Sản phẩm này đã tồn tại ở dòng khác trong giỏ hàng!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+            }
+
+            DataRow row = tblChiTietDonHang.Rows[rowIndex];
+            row["MaHang"] = maHang;
+            row["TenHang"] = tenHang;
+            row["SoLuong"] = soLuongNhap;
+            row["DonGia"] = donGia;
+            row["GiamGia"] = giamGia;
+            row["ThanhTien"] = thanhTien;
+
+            MessageBox.Show("Đã cập nhật sản phẩm trong giỏ hàng!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            TinhTongTien();
+            resetGrbCTMH();
+            btnSuaSP.Enabled = false;
+            btnXoaSP.Enabled = false;
+        }
+
+        private void dgvGioHang_CellClick(object sender, DataGridViewCellEventArgs e)
+        {
+            if (e.RowIndex < 0 || e.RowIndex >= tblChiTietDonHang.Rows.Count) return;
+
+            var row = dgvGioHang.Rows[e.RowIndex];
+            if (row.IsNewRow || row.Cells["MaHang"].Value == null || string.IsNullOrWhiteSpace(row.Cells["MaHang"].Value.ToString()))
+            {
+                return;
+            }
+
+            if (action == "add" || action == "edit")
+            {
+                string maHang = row.Cells["MaHang"].Value.ToString();
+                cboMaSP.SelectedValue = maHang;
+
+                decimal donGia = Convert.ToDecimal(row.Cells["DonGia"].Value);
+                txtDGN.Text = donGia.ToString("N2", CultureInfo.CurrentCulture);
+
+                decimal soLuong = Convert.ToDecimal(row.Cells["SoLuong"].Value);
+                numSLN.Value = Math.Min(numSLN.Maximum, Math.Max(numSLN.Minimum, soLuong));
+
+                decimal giamGia = Convert.ToDecimal(row.Cells["GiamGia"].Value);
+                txtGG.Text = giamGia.ToString("0.##", CultureInfo.CurrentCulture);
+
+                TinhThanhTien();
+                btnSuaSP.Enabled = true;
                 btnXoaSP.Enabled = true;
             }
         }
 
         private void btnXoaSP_Click(object sender, EventArgs e)
         {
-            string tenSP_dangChon = dgvGioHang.CurrentRow.Cells["TenHang"].Value.ToString();
+            if (dgvGioHang.CurrentRow == null || dgvGioHang.CurrentRow.Index < 0 || dgvGioHang.CurrentRow.IsNewRow)
+            {
+                MessageBox.Show("Vui lòng chọn sản phẩm cần xóa khỏi giỏ hàng!", "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            string tenSP_dangChon = dgvGioHang.CurrentRow.Cells["TenHang"].Value?.ToString() ?? "";
 
             DialogResult r = MessageBox.Show(
                 "Bạn có chắc muốn xóa sản phẩm '" + tenSP_dangChon + "' khỏi giỏ hàng không?",
                 "Xác nhận",
                 MessageBoxButtons.YesNo,
                 MessageBoxIcon.Question
-                );
+            );
 
             if (r == DialogResult.Yes)
             {
                 try
                 {
                     int rowIndex = dgvGioHang.CurrentRow.Index;
-
                     tblChiTietDonHang.Rows.RemoveAt(rowIndex);
 
                     MessageBox.Show("Đã xóa sản phẩm khỏi giỏ hàng.", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     TinhTongTien();
                     resetGrbCTMH();
+                    btnSuaSP.Enabled = false;
                     btnXoaSP.Enabled = false;
                 }
                 catch (Exception ex)
@@ -406,174 +535,175 @@ namespace BTLQuanLyBanOTo.NghiepVu
 
         private void btnLuu_Click(object sender, EventArgs e)
         {
-            string connStr = DataProcesser.ConnectionString;
+            if (action != "add" && action != "edit" && action != "delete")
+            {
+                return;
+            }
 
-            decimal tongTien = 0;
-            string tongTienStr = txtTongTien.Text.Trim();
-            decimal.TryParse(tongTienStr, NumberStyles.Currency, CultureInfo.CurrentCulture, out tongTien);
+            if (string.IsNullOrWhiteSpace(txtMa.Text))
+            {
+                MessageBox.Show("Không xác định được mã hóa đơn nhập!", "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            decimal tongTien = 0m;
             DateTime ngayNhap = dtpNgayNhap.Value;
 
-            //
-            if (cboMaNCC.SelectedIndex == -1)
+            if (action == "add" || action == "edit")
             {
-                MessageBox.Show("Vui lòng chọn Nhà cung cấp!", "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
+                if (cboMaNCC.SelectedIndex == -1 || cboMaNCC.SelectedValue == null)
+                {
+                    MessageBox.Show("Vui lòng chọn Nhà cung cấp!", "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                if (action == "add" && ngayNhap.Date < DateTime.Now.Date)
+                {
+                    MessageBox.Show("Thời gian nhập phải bằng hoặc ở sau thời gian hiện tại!", "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                if (tblChiTietDonHang.Rows.Count == 0)
+                {
+                    MessageBox.Show("Hóa đơn phải có ít nhất một sản phẩm!", "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                tongTien = NghiepVuHelper.CalculateOrderTotal(tblChiTietDonHang, 0m, 0m, out _, out _);
+                txtTongTien.Text = NghiepVuHelper.FormatMoney(tongTien);
             }
 
-            //
-            if (ngayNhap.Date < DateTime.Now.Date)
-            {
-                MessageBox.Show("Thời gian nhập phải bằng hoặc ở sau thời gian hiện tại!", "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-
-            //
-            if (tblChiTietDonHang.Rows.Count == 0 && action != "delete")
-            {
-                MessageBox.Show("Hóa đơn phải có ít nhất một sản phẩm!", "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-
-            //
+            string connStr = DataProcesser.ConnectionString;
             using (SqlConnection conn = new SqlConnection(connStr))
             {
                 conn.Open();
-                SqlTransaction transaction = conn.BeginTransaction();
-
-                try
+                using (SqlTransaction transaction = conn.BeginTransaction())
                 {
-                    if (action == "add" || action == "edit")
+                    try
                     {
-                        if (action == "edit")
+                        string savedAction = action;
+                        if (savedAction == "add" || savedAction == "edit")
+                        {
+                            if (savedAction == "edit")
+                            {
+                                HoanTraNCCVaXoaChiTietCu(conn, transaction);
+                            }
+
+                            string sqlDonHang = (savedAction == "add")
+                                ? @"INSERT INTO HoaDonNhap(SoHDN, MaNV, MaNCC, NgayNhap, TongTien, TrangThai)
+                                    VALUES(@soHDN, @maNV, @maNCC, @ngayNhap, @tongTien, @trangThai)"
+                                : @"UPDATE HoaDonNhap
+                                    SET MaNV = @maNV, MaNCC = @maNCC, NgayNhap = @ngayNhap,
+                                        TongTien = @tongTien, TrangThai = @trangThai
+                                    WHERE SoHDN = @soHDN";
+
+                            using (SqlCommand cmdDonHang = new SqlCommand(sqlDonHang, conn, transaction))
+                            {
+                                cmdDonHang.Parameters.AddWithValue("@soHDN", txtMa.Text.Trim());
+                                cmdDonHang.Parameters.AddWithValue("@maNV", frmMain.MaNV_DangNhap ?? "");
+                                cmdDonHang.Parameters.AddWithValue("@maNCC", cboMaNCC.SelectedValue);
+                                cmdDonHang.Parameters.AddWithValue("@ngayNhap", ngayNhap);
+                                cmdDonHang.Parameters.AddWithValue("@tongTien", tongTien);
+                                cmdDonHang.Parameters.AddWithValue("@trangThai", 0);
+                                cmdDonHang.ExecuteNonQuery();
+                            }
+
+                            LuuChiTietVaCapNhatKho(conn, transaction);
+                            transaction.Commit();
+
+                            MessageBox.Show((savedAction == "add" ? "Thêm" : "Sửa") + " hóa đơn thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
+                            LoadSanPhamCBO();
+                            LoadCBOTimKiem();
+
+                            btnIn.Enabled = true;
+                            btnLuu.Enabled = false;
+                            btnThemSP.Enabled = false;
+                            btnSuaSP.Enabled = false;
+                            btnXoaSP.Enabled = false;
+                            btnThem.Enabled = true;
+                            btnSua.Enabled = true;
+                            btnXoa.Enabled = true;
+                            btnBoQua.Enabled = true;
+                            action = "search";
+                        }
+                        else if (savedAction == "delete")
                         {
                             HoanTraNCCVaXoaChiTietCu(conn, transaction);
+
+                            string sqlDeleteDonHang = "DELETE FROM HoaDonNhap WHERE SoHDN = @soHDN";
+                            using (SqlCommand cmdDeleteDonHang = new SqlCommand(sqlDeleteDonHang, conn, transaction))
+                            {
+                                cmdDeleteDonHang.Parameters.AddWithValue("@soHDN", txtMa.Text.Trim());
+                                cmdDeleteDonHang.ExecuteNonQuery();
+                            }
+
+                            transaction.Commit();
+                            MessageBox.Show("Xóa hóa đơn thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
+                            reset();
+                            LoadSanPhamCBO();
+                            LoadCBOTimKiem();
                         }
-
-                        string sqlDonHang = (action == "add") ?
-                            @"INSERT INTO HoaDonNhap(SoHDN, MaNV, MaNCC, NgayNhap, TongTien, TrangThai)
-                            VALUES(@soHDN, @maNV, @maNCC, @ngayNhap, @tongTien, @trangThai)"
-                            :
-                            @"UPDATE HoaDonNhap SET MaNCC = @maNCC, NgayNhap = @ngayNhap,
-                            TongTien = @tongTien, TrangThai = @trangThai WHERE SoHDN = @soHDN";
-
-                        SqlCommand cmdDonHang = new SqlCommand(sqlDonHang, conn, transaction);
-                        cmdDonHang.Parameters.AddWithValue("@soHDN", txtMa.Text);
-                        cmdDonHang.Parameters.AddWithValue("@maNV", frmMain.MaNV_DangNhap);
-                        cmdDonHang.Parameters.AddWithValue("@maNCC", cboMaNCC.SelectedValue);
-                        cmdDonHang.Parameters.AddWithValue("@ngayNhap", ngayNhap);
-                        cmdDonHang.Parameters.AddWithValue("@tongTien", tongTien);
-                        cmdDonHang.Parameters.AddWithValue("@trangThai", 0);
-                        cmdDonHang.ExecuteNonQuery();
-
-                        //
-                        LuuChiTietVaCapNhatKho(conn, transaction);
-
-                        MessageBox.Show((action == "add" ? "Thêm" : "Sửa") + " hóa đơn thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     }
-
-                    else if (action == "delete")
+                    catch (Exception ex)
                     {
-                        //
-                        HoanTraNCCVaXoaChiTietCu(conn, transaction);
-
-                        //
-                        string sqlDeleteDonHang = "DELETE FROM HoaDonNhap WHERE SoHDN = @soHDN";
-                        SqlCommand cmdDeleteDonHang = new SqlCommand(sqlDeleteDonHang, conn, transaction);
-                        cmdDeleteDonHang.Parameters.AddWithValue("@soHDN", txtMa.Text);
-                        cmdDeleteDonHang.ExecuteNonQuery();
-
-                        MessageBox.Show("Xóa hóa đơn thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                        reset();
+                        try { transaction.Rollback(); } catch { }
+                        MessageBox.Show("Lưu hóa đơn thất bại! Lỗi: " + ex.Message, "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     }
-
-                    //
-                    transaction.Commit();
-
-                    //
-                    LoadCBO(cboMaSP, "SELECT MaHang, TenHang FROM DanhMucHang", "TenHang", "MaHang");
-                    LoadCBOTimKiem();
-
-                    //reset();
-
-                    if (action == "add" || action == "edit")
-                    {
-                        btnIn.Enabled = true;
-                        btnLuu.Enabled = false;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    transaction.Rollback();
-                    MessageBox.Show("Lưu hóa đơn thất bại! Lỗi: " + ex.Message, "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             }
             resetGrbCTMH();
         }
 
-        //
         private void LuuChiTietVaCapNhatKho(SqlConnection conn, SqlTransaction transaction)
         {
             foreach (DataRow row in tblChiTietDonHang.Rows)
             {
-                // INSERT VÀO BẢNG ChiTietHoaDonNhap
                 string sqlChiTiet = @"INSERT INTO ChiTietHoaDonNhap(SoHDN, MaHang, SoLuong, DonGia, GiamGia, ThanhTien)
-                             VALUES(@soHDN, @maHang, @soLuong, @donGia,@giamGia, @thanhTien)";
+                                      VALUES(@soHDN, @maHang, @soLuong, @donGia, @giamGia, @thanhTien)";
 
-                SqlCommand cmdChiTiet = new SqlCommand(sqlChiTiet, conn, transaction);
-                cmdChiTiet.Parameters.AddWithValue("@soHDN", txtMa.Text);
-                cmdChiTiet.Parameters.AddWithValue("@maHang", row["MaHang"]);
-                cmdChiTiet.Parameters.AddWithValue("@soLuong", row["SoLuong"]);
-                cmdChiTiet.Parameters.AddWithValue("@donGia", row["DonGia"]);
-                cmdChiTiet.Parameters.AddWithValue("@giamGia", row["GiamGia"]);
-                cmdChiTiet.Parameters.AddWithValue("@thanhTien", row["ThanhTien"]);
-                cmdChiTiet.ExecuteNonQuery();
+                using (SqlCommand cmdChiTiet = new SqlCommand(sqlChiTiet, conn, transaction))
+                {
+                    cmdChiTiet.Parameters.AddWithValue("@soHDN", txtMa.Text.Trim());
+                    cmdChiTiet.Parameters.AddWithValue("@maHang", row["MaHang"]);
+                    cmdChiTiet.Parameters.AddWithValue("@soLuong", row["SoLuong"]);
+                    cmdChiTiet.Parameters.AddWithValue("@donGia", row["DonGia"]);
+                    cmdChiTiet.Parameters.AddWithValue("@giamGia", Convert.ToDouble(row["GiamGia"]));
+                    cmdChiTiet.Parameters.AddWithValue("@thanhTien", row["ThanhTien"]);
+                    cmdChiTiet.ExecuteNonQuery();
+                }
 
-                // CẬP NHẬT TỒN KHO (cộng vào)
                 string sqlCapNhatKho = @"UPDATE DanhMucHang SET SoLuong = SoLuong + @soLuongNhap WHERE MaHang = @maHang";
 
-                SqlCommand cmdCapNhatKho = new SqlCommand(sqlCapNhatKho, conn, transaction);
-                cmdCapNhatKho.Parameters.AddWithValue("@soLuongNhap", row["SoLuong"]);
-                cmdCapNhatKho.Parameters.AddWithValue("@maHang", row["MaHang"]);
-                cmdCapNhatKho.ExecuteNonQuery();
+                using (SqlCommand cmdCapNhatKho = new SqlCommand(sqlCapNhatKho, conn, transaction))
+                {
+                    cmdCapNhatKho.Parameters.AddWithValue("@soLuongNhap", row["SoLuong"]);
+                    cmdCapNhatKho.Parameters.AddWithValue("@maHang", row["MaHang"]);
+                    cmdCapNhatKho.ExecuteNonQuery();
+                }
             }
         }
 
-        // 
         private void HoanTraNCCVaXoaChiTietCu(SqlConnection conn, SqlTransaction transaction)
         {
-            // Lấy Chi tiết Đơn hàng CŨ từ DB
-            string sqlGetChiTiet = "SELECT MaHang, SoLuong FROM ChiTietHoaDonNhap WHERE SoHDN = @soHDN";
-            DataTable tblChiTietCu = dt.ExecuteQuery(sqlGetChiTiet, new SqlParameter[] { new SqlParameter("@soHDN", txtMa.Text) });
-
-            // Hoàn trả tồn kho cũ
-            foreach (DataRow row in tblChiTietCu.Rows)
-            {
-                string sqlHoanTra = @"UPDATE DanhMucHang 
-                             SET SoLuong = SoLuong - @soLuongHoanTra 
-                             WHERE MaHang = @maHang";
-                SqlCommand cmdHoanTra = new SqlCommand(sqlHoanTra, conn, transaction);
-                cmdHoanTra.Parameters.AddWithValue("@soLuongHoanTra", row["SoLuong"]);
-                cmdHoanTra.Parameters.AddWithValue("@maHang", row["MaHang"]);
-                cmdHoanTra.ExecuteNonQuery();
-            }
-
-            // Xóa chi tiết cũ khỏi bảng
-            string sqlDeleteChiTiet = "DELETE FROM ChiTietHoaDonNhap WHERE SoHDN = @soHDN";
-            SqlCommand cmdDeleteChiTiet = new SqlCommand(sqlDeleteChiTiet, conn, transaction);
-            cmdDeleteChiTiet.Parameters.AddWithValue("@soHDN", txtMa.Text);
-            cmdDeleteChiTiet.ExecuteNonQuery();
+            NghiepVuHelper.ReverseDetailsAndRestoreStock(
+                conn,
+                transaction,
+                "ChiTietHoaDonNhap",
+                "SoHDN",
+                txtMa.Text.Trim(),
+                addBackToStock: false);
         }
 
         private void btnIn_Click(object sender, EventArgs e)
         {
-            // 
             if (tblChiTietDonHang.Rows.Count == 0)
             {
                 MessageBox.Show("Không có dữ liệu để xuất hóa đơn!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
-            // 1. Khởi tạo SaveFileDialog
             SaveFileDialog sfd = new SaveFileDialog
             {
                 Filter = "Excel Workbook|*.xlsx",
@@ -583,97 +713,83 @@ namespace BTLQuanLyBanOTo.NghiepVu
 
             if (sfd.ShowDialog() != DialogResult.OK) return;
 
-            // 2. Khởi tạo Excel ẩn
+            NghiepVuHelper.TryParseMoney(txtTongTien.Text, out decimal tongCong);
+
             Excel.Application exApp = null;
+            Excel.Workbooks exBooks = null;
             Excel.Workbook exBook = null;
+            Excel.Sheets exSheets = null;
             Excel.Worksheet exSheet = null;
+            var extraComObjects = new List<object>();
+            bool exportSucceeded = false;
 
             try
             {
                 exApp = new Excel.Application();
                 exApp.Visible = false;
-                exBook = exApp.Workbooks.Add(Missing.Value);
-                exSheet = (Excel.Worksheet)exBook.Worksheets.get_Item(1);
+                exApp.DisplayAlerts = false;
+                exBooks = exApp.Workbooks;
+                exBook = exBooks.Add(Missing.Value);
+                exSheets = exBook.Worksheets;
+                exSheet = (Excel.Worksheet)exSheets.get_Item(1);
                 exSheet.Name = "Hóa Đơn Nhập Hàng";
 
-                // Định dạng tiêu đề
-                exSheet.Range["A1:F1"].Merge(true);
-                exSheet.Range["A1"].Value = "HÓA ĐƠN NHẬP Ô TÔ";
-                exSheet.Range["A1"].Font.Bold = true;
-                exSheet.Range["A1"].Font.Size = 16;
-                exSheet.Range["A1"].HorizontalAlignment = Excel.XlHAlign.xlHAlignCenter;
+                NghiepVuHelper.StyleRange(exSheet, "A1:F1", merge: true, value: "HÓA ĐƠN NHẬP Ô TÔ", bold: true, fontSize: 16, horizontalAlignment: Excel.XlHAlign.xlHAlignCenter);
 
-                // Thông tin hóa đơn
-                exSheet.Range["A3"].Value = "Mã HĐ:";
-                exSheet.Range["B3"].Value = txtMa.Text;
-                exSheet.Range["A4"].Value = "Ngày đặt:";
-                exSheet.Range["B4"].Value = dtpNgayNhap.Value.ToString("dd/MM/yyyy");
+                NghiepVuHelper.SetCellValue(exSheet, "A3", "Mã HĐ:");
+                NghiepVuHelper.SetCellValue(exSheet, "B3", txtMa.Text);
+                NghiepVuHelper.SetCellValue(exSheet, "A4", "Ngày nhập:");
+                NghiepVuHelper.SetCellValue(exSheet, "B4", dtpNgayNhap.Value.ToString("dd/MM/yyyy"));
 
+                NghiepVuHelper.SetCellValue(exSheet, "A6", "Nhà cung cấp:");
+                NghiepVuHelper.SetCellValue(exSheet, "B6", txtTenNCC.Text);
+                NghiepVuHelper.SetCellValue(exSheet, "A7", "Địa chỉ:");
+                NghiepVuHelper.SetCellValue(exSheet, "B7", txtDiaChi.Text);
+                NghiepVuHelper.SetCellValue(exSheet, "A8", "Điện thoại:");
+                NghiepVuHelper.SetCellValue(exSheet, "B8", txtDienThoai.Text);
 
-                // Thông tin khách hàng
-                exSheet.Range["A6"].Value = "Nhà cung cấp:";
-                exSheet.Range["B6"].Value = txtTenNCC.Text;
-                exSheet.Range["A7"].Value = "Địa chỉ:";
-                exSheet.Range["B7"].Value = txtDiaChi.Text;
-                exSheet.Range["A8"].Value = "Điện thoại:";
-                exSheet.Range["B8"].Value = txtDienThoai.Text;
+                NghiepVuHelper.SetCellValue(exSheet, "D6", "Nhân viên:");
+                NghiepVuHelper.SetCellValue(exSheet, "E6", txtTenNV.Text);
 
-                // Thông tin Nhân viên bán
-                exSheet.Range["D6"].Value = "Nhân viên:";
-                exSheet.Range["E6"].Value = txtTenNV.Text;
+                NghiepVuHelper.SetCellValue(exSheet, "A10", "STT");
+                NghiepVuHelper.SetCellValue(exSheet, "B10", "Tên hàng");
+                NghiepVuHelper.SetCellValue(exSheet, "C10", "Số lượng");
+                NghiepVuHelper.SetCellValue(exSheet, "D10", "Đơn giá");
+                NghiepVuHelper.SetCellValue(exSheet, "E10", "Giảm giá (%)");
+                NghiepVuHelper.SetCellValue(exSheet, "F10", "Thành tiền");
+                NghiepVuHelper.StyleRange(exSheet, "A10:F10", bold: true, horizontalAlignment: Excel.XlHAlign.xlHAlignCenter);
 
-                // 
-                exSheet.Range["A10"].Value = "STT";
-                exSheet.Range["B10"].Value = "Tên hàng";
-                exSheet.Range["C10"].Value = "Số lượng";
-                exSheet.Range["D10"].Value = "Đơn giá";
-                exSheet.Range["E10"].Value = "Giảm giá";
-                exSheet.Range["F10"].Value = "Thành tiền";
-
-                // Định dạng tiêu đề cột
-                exSheet.Range["A10:F10"].Font.Bold = true;
-                exSheet.Range["A10:F10"].HorizontalAlignment = Excel.XlHAlign.xlHAlignCenter;
-
-                // 
                 int startRow = 11;
                 for (int i = 0; i < tblChiTietDonHang.Rows.Count; i++)
                 {
                     DataRow row = tblChiTietDonHang.Rows[i];
-                    exSheet.Range["A" + (startRow + i)].Value = i + 1;
-                    exSheet.Range["B" + (startRow + i)].Value = row["TenHang"];
-                    exSheet.Range["C" + (startRow + i)].Value = row["SoLuong"];
-                    exSheet.Range["D" + (startRow + i)].Value = row["DonGia"];
-                    exSheet.Range["E" + (startRow + i)].Value = row["GiamGia"];
-                    exSheet.Range["F" + (startRow + i)].Value = row["ThanhTien"];
+                    int currentRow = startRow + i;
+                    NghiepVuHelper.SetCellValue(exSheet, "A" + currentRow, i + 1);
+                    NghiepVuHelper.SetCellValue(exSheet, "B" + currentRow, row["TenHang"]);
+                    NghiepVuHelper.SetCellValue(exSheet, "C" + currentRow, row["SoLuong"]);
+                    NghiepVuHelper.SetCellValue(exSheet, "D" + currentRow, row["DonGia"]);
+                    NghiepVuHelper.SetCellValue(exSheet, "E" + currentRow, row["GiamGia"]);
+                    NghiepVuHelper.SetCellValue(exSheet, "F" + currentRow, row["ThanhTien"]);
                 }
 
-                //
                 int lastDataRow = startRow + tblChiTietDonHang.Rows.Count - 1;
                 int totalRow = lastDataRow + 2;
 
-                exSheet.Range["E" + totalRow].Value = "Tổng tiền hàng:";
-                exSheet.Range["F" + totalRow].Formula = "=SUM(F" + startRow + ":F" + lastDataRow + ")";
+                NghiepVuHelper.SetNumberFormat(exSheet, "D" + startRow + ":D" + lastDataRow, "#,##0.00");
+                NghiepVuHelper.SetNumberFormat(exSheet, "F" + startRow + ":F" + lastDataRow, "#,##0.00");
 
-                exSheet.Range["E" + (totalRow + 3)].Value = "TỔNG CỘNG:";
-                exSheet.Range["F" + (totalRow + 3)].Value = txtTongTien.Text;
-                exSheet.Range["E" + (totalRow + 3) + ":F" + (totalRow + 3)].Font.Bold = true;
+                NghiepVuHelper.SetCellValue(exSheet, "E" + totalRow, "Tổng tiền hàng:");
+                NghiepVuHelper.SetFormula(exSheet, "F" + totalRow, "=SUM(F" + startRow + ":F" + lastDataRow + ")", "#,##0.00");
 
-                ((Excel.Range)exSheet.Columns["A:F"]).AutoFit();
-                exSheet.Range["A10:F" + lastDataRow].Borders.LineStyle = Excel.XlLineStyle.xlContinuous;
+                NghiepVuHelper.SetCellValue(exSheet, "E" + (totalRow + 1), "TỔNG CỘNG:");
+                NghiepVuHelper.SetCellValue(exSheet, "F" + (totalRow + 1), tongCong);
+                NghiepVuHelper.SetNumberFormat(exSheet, "F" + (totalRow + 1), "#,##0.00");
+                NghiepVuHelper.StyleRange(exSheet, "E" + (totalRow + 1) + ":F" + (totalRow + 1), bold: true);
 
-                // Lưu và đóng ứng dụng
+                NghiepVuHelper.AutoFitAndBorder(exSheet, "A:F", "A10:F" + lastDataRow);
+
                 exBook.SaveAs(sfd.FileName);
-                exBook.Close(false);
-                exApp.Quit();
-
-                //cập nhật trạng thái sau khi xuất thành công
-                string sqlUpdateStatus = "UPDATE HoaDonNhap SET TrangThai = 1 WHERE SoHDN = @ma";
-                dt.ExecuteNonQuery(sqlUpdateStatus, new SqlParameter[] { new SqlParameter("@ma", txtMa.Text) });
-
-                MessageBox.Show("Đã xuất hóa đơn ra Excel thành công!\n" + System.IO.Path.GetFileName(sfd.FileName), "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
-
-                // Reset form sau khi in
-                //reset();
+                exportSucceeded = true;
             }
             catch (Exception ex)
             {
@@ -681,47 +797,74 @@ namespace BTLQuanLyBanOTo.NghiepVu
             }
             finally
             {
-                if (exSheet != null) System.Runtime.InteropServices.Marshal.ReleaseComObject(exSheet);
-                if (exBook != null) System.Runtime.InteropServices.Marshal.ReleaseComObject(exBook);
-                if (exApp != null) System.Runtime.InteropServices.Marshal.ReleaseComObject(exApp);
+                extraComObjects.Add(exSheets);
+                extraComObjects.Add(exBooks);
+                NghiepVuHelper.CleanupExcel(exApp, exBook, exSheet, extraComObjects.ToArray());
                 exSheet = null;
+                exSheets = null;
                 exBook = null;
+                exBooks = null;
                 exApp = null;
-                GC.Collect();
+            }
+
+            if (exportSucceeded)
+            {
+                string sqlUpdateStatus = "UPDATE HoaDonNhap SET TrangThai = 1 WHERE SoHDN = @ma";
+                dt.ExecuteNonQuery(sqlUpdateStatus, new SqlParameter[] { new SqlParameter("@ma", txtMa.Text.Trim()) });
+
+                btnSua.Enabled = false;
+                btnXoa.Enabled = false;
+                btnThemSP.Enabled = false;
+                btnSuaSP.Enabled = false;
+                btnXoaSP.Enabled = false;
+                btnLuu.Enabled = false;
+                btnThem.Enabled = true;
+                btnBoQua.Enabled = true;
+                action = "search";
+
+                MessageBox.Show("Đã xuất hóa đơn ra Excel thành công!\n" + System.IO.Path.GetFileName(sfd.FileName), "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
         }
 
         private void cboTimKiem_SelectedIndexChanged(object sender, EventArgs e)
         {
-            if (cboTimKiem.SelectedIndex != -1)
-            {
-                btnTimKiem.Enabled = true;
-                //btnHuy.Enabled = true;
-            }
+            if (isLoadingForm) return;
+            btnTimKiem.Enabled = (cboTimKiem.SelectedIndex != -1 && cboTimKiem.SelectedValue != null && !(cboTimKiem.SelectedValue is DataRowView));
         }
 
         private void btnTimKiem_Click(object sender, EventArgs e)
         {
-            //nếu có So HDN thì fill lên form
-            string soHDNCanTim = cboTimKiem.SelectedValue.ToString();
+            if (cboTimKiem.SelectedIndex == -1 || cboTimKiem.SelectedValue == null || cboTimKiem.SelectedValue is DataRowView)
+            {
+                MessageBox.Show("Vui lòng chọn mã hóa đơn nhập cần tìm!", "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
 
+            string soHDNCanTim = cboTimKiem.SelectedValue.ToString();
+            LoadOrderByCode(soHDNCanTim);
+        }
+
+        private void LoadOrderByCode(string soHDNCanTim)
+        {
             resetGrbTTC();
             resetGrbCTMH();
             resetDGV();
 
+            bool previousLoading = isLoadingForm;
+            isLoadingForm = true;
             try
             {
-                //
                 string sqlDonHang = @"
-                                    SELECT dh.*, nv.TenNV, ncc.TenNCC, ncc.DiaChi, ncc.DienThoai
-                                    FROM HoaDonNhap dh
-                                    JOIN NhanVien nv ON dh.MaNV = nv.MaNV
-                                    JOIN NhaCungCap ncc ON ncc.MaNCC = dh.MaNCC
-                                    WHERE dh.SoHDN = @ma";
+                    SELECT dh.*, nv.TenNV, ncc.TenNCC, ncc.DiaChi, ncc.DienThoai
+                    FROM HoaDonNhap dh
+                    JOIN NhanVien nv ON dh.MaNV = nv.MaNV
+                    JOIN NhaCungCap ncc ON ncc.MaNCC = dh.MaNCC
+                    WHERE dh.SoHDN = @ma";
 
                 DataTable tblDonHang = dt.ExecuteQuery(sqlDonHang, new SqlParameter[] { new SqlParameter("@ma", soHDNCanTim) });
 
                 int trangThai = 0;
+                decimal tongTienDb = 0m;
 
                 if (tblDonHang.Rows.Count > 0)
                 {
@@ -729,15 +872,17 @@ namespace BTLQuanLyBanOTo.NghiepVu
 
                     txtMa.Text = rowDH["SoHDN"].ToString();
                     dtpNgayNhap.Value = (DateTime)rowDH["NgayNhap"];
-                    cboMaNV.Text = rowDH["TenNV"].ToString();
+                    cboMaNV.Items.Clear();
+                    cboMaNV.Items.Add(rowDH["MaNV"].ToString());
+                    cboMaNV.SelectedIndex = 0;
                     txtTenNV.Text = rowDH["TenNV"].ToString();
-                    cboMaNCC.SelectedValue = rowDH["MaNCC"];
+                    cboMaNCC.SelectedValue = rowDH["MaNCC"].ToString();
                     txtTenNCC.Text = rowDH["TenNCC"].ToString();
                     txtDiaChi.Text = rowDH["DiaChi"].ToString();
                     txtDienThoai.Text = rowDH["DienThoai"].ToString();
 
-                    txtTongTien.Text = string.Format("{0:N2} VNĐ", (decimal)rowDH["TongTien"]);
-                    trangThai = (int)rowDH["TrangThai"];
+                    tongTienDb = Convert.ToDecimal(rowDH["TongTien"]);
+                    trangThai = Convert.ToInt32(rowDH["TrangThai"]);
                 }
                 else
                 {
@@ -746,16 +891,14 @@ namespace BTLQuanLyBanOTo.NghiepVu
                     return;
                 }
 
-                //
                 string sqlChiTiet = @"
-                                    SELECT ct.MaHang, dm.TenHang, ct.SoLuong, ct.DonGia, ct.GiamGia, ct.ThanhTien
-                                    FROM ChiTietHoaDonNhap AS ct
-                                    JOIN DanhMucHang AS dm ON ct.MaHang = dm.MaHang
-                                    WHERE ct.SoHDN = @ma";
+                    SELECT ct.MaHang, dm.TenHang, ct.SoLuong, ct.DonGia, ct.GiamGia, ct.ThanhTien
+                    FROM ChiTietHoaDonNhap AS ct
+                    JOIN DanhMucHang AS dm ON ct.MaHang = dm.MaHang
+                    WHERE ct.SoHDN = @ma";
 
                 DataTable tblChiTiet = dt.ExecuteQuery(sqlChiTiet, new SqlParameter[] { new SqlParameter("@ma", soHDNCanTim) });
 
-                // Đổ dữ liệu vào bảng tạm tblChiTietDonHang
                 foreach (DataRow rowCT in tblChiTiet.Rows)
                 {
                     tblChiTietDonHang.Rows.Add(
@@ -768,32 +911,27 @@ namespace BTLQuanLyBanOTo.NghiepVu
                     );
                 }
 
-                //kiemtra trang thai
+                txtTongTien.Text = NghiepVuHelper.FormatMoney(tongTienDb);
+
                 if (trangThai == 0)
                 {
                     btnSua.Enabled = true;
                     btnXoa.Enabled = true;
-                    btnBoQua.Enabled = true;
-                    btnIn.Enabled = true;
-                    btnTimKiem.Enabled = true;
-                    //btnHuy.Enabled = true;
-                    cboTimKiem.Enabled = true;
                 }
-                else if (trangThai == 1)
+                else
                 {
                     btnSua.Enabled = false;
                     btnXoa.Enabled = false;
-                    btnBoQua.Enabled = true;
-                    btnIn.Enabled = true;
-                    btnTimKiem.Enabled = true;
-                    //btnHuy.Enabled = true;
-                    cboTimKiem.Enabled = true;
                 }
 
-                //ẩn
+                btnBoQua.Enabled = true;
+                btnIn.Enabled = true;
+                cboTimKiem.Enabled = true;
+
                 btnThem.Enabled = false;
                 btnLuu.Enabled = false;
                 btnThemSP.Enabled = false;
+                btnSuaSP.Enabled = false;
                 btnXoaSP.Enabled = false;
 
                 action = "search";
@@ -803,12 +941,11 @@ namespace BTLQuanLyBanOTo.NghiepVu
                 MessageBox.Show("Đã xảy ra lỗi khi tải đơn hàng: " + ex.Message, "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 reset();
             }
+            finally
+            {
+                isLoadingForm = previousLoading;
+            }
         }
-
-        //private void btnHuy_Click(object sender, EventArgs e)
-        //{
-        //    reset();
-        //}
 
         private void btnDong_Click(object sender, EventArgs e)
         {
@@ -817,7 +954,7 @@ namespace BTLQuanLyBanOTo.NghiepVu
                 "Xác nhận",
                 MessageBoxButtons.YesNo,
                 MessageBoxIcon.Warning
-                );
+            );
             if (r == DialogResult.Yes)
             {
                 this.Close();
@@ -828,22 +965,14 @@ namespace BTLQuanLyBanOTo.NghiepVu
         {
             if (action == "edit" || action == "delete")
             {
-                //bật
-                btnSua.Enabled = true;
-                btnXoa.Enabled = true;
-                btnBoQua.Enabled = true;
-                btnIn.Enabled = true;
-                btnTimKiem.Enabled = true;
-                //btnHuy.Enabled = true;
-                cboTimKiem.Enabled = true;
-
-                //ẩn
-                btnThem.Enabled = false;
-                btnLuu.Enabled = false;
-                btnThemSP.Enabled = false;
-                btnXoaSP.Enabled = false;
-
-                action = "search";
+                if (!string.IsNullOrWhiteSpace(txtMa.Text))
+                {
+                    LoadOrderByCode(txtMa.Text.Trim());
+                }
+                else
+                {
+                    reset();
+                }
             }
             else if (action == "search" || action == "add")
             {
@@ -851,7 +980,6 @@ namespace BTLQuanLyBanOTo.NghiepVu
             }
         }
 
-        //truy vấn ncc băng sdt
         private void txtDienThoai_KeyDown(object sender, KeyEventArgs e)
         {
             if (e.KeyCode == Keys.Enter)
@@ -870,37 +998,57 @@ namespace BTLQuanLyBanOTo.NghiepVu
                 return;
             }
 
-            string sql = "SELECT MaNCC, TenNCC, DiaChi, DienThoai FROM NhaCungCap WHERE DienThoai = @dt";
-            var tbl = dt.ExecuteQuery(sql, new SqlParameter[]
+            if (TryPopulateActiveSupplierByPhone(sdt))
             {
-                new SqlParameter("@dt", sdt)
-            });
-            if (tbl.Rows.Count > 0)
-            {
-                DataRow row = tbl.Rows[0];
-                cboMaNCC.Text = row["MaNCC"].ToString();
-                txtTenNCC.Text = row["TenNCC"].ToString();
-                txtDiaChi.Text = row["DiaChi"].ToString();
-
                 MessageBox.Show("Đã tìm thấy thông tin nhà cung cấp!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
             }
-            else
-            {
-                DialogResult result = MessageBox.Show(
-                    "Số điện thoại này chưa có trong hệ thống. Bạn có muốn thêm nhà cung cấp mới không?",
-                    "Khách hàng mới",
-                    MessageBoxButtons.YesNo,
-                    MessageBoxIcon.Question
-                );
 
-                if (result == DialogResult.Yes)
+            DialogResult result = MessageBox.Show(
+                "Số điện thoại này chưa có trong hệ thống (hoặc đang ngừng hoạt động). Bạn có muốn thêm nhà cung cấp mới không?",
+                "Nhà cung cấp mới",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question
+            );
+
+            if (result == DialogResult.Yes)
+            {
+                using (frmNhaCungCap f = new frmNhaCungCap())
                 {
-                    frmNhaCungCap f = new frmNhaCungCap();
                     f.IsFromNCC = true;
                     f.DT_BanHang = sdt;
                     f.ShowDialog();
                 }
+
+                LoadNhaCungCapCBO();
+                TryPopulateActiveSupplierByPhone(sdt);
             }
+        }
+
+        private bool TryPopulateActiveSupplierByPhone(string sdt)
+        {
+            string sql = "SELECT MaNCC, TenNCC, DiaChi, DienThoai FROM NhaCungCap WHERE DienThoai = @dt AND TrangThai = 1";
+            DataTable tbl = dt.ExecuteQuery(sql, new SqlParameter[] { new SqlParameter("@dt", sdt) });
+            if (tbl.Rows.Count == 0)
+            {
+                return false;
+            }
+
+            DataRow row = tbl.Rows[0];
+            bool previousLoading = isLoadingForm;
+            isLoadingForm = true;
+            try
+            {
+                cboMaNCC.SelectedValue = row["MaNCC"].ToString();
+                txtTenNCC.Text = row["TenNCC"].ToString();
+                txtDiaChi.Text = row["DiaChi"].ToString();
+                txtDienThoai.Text = row["DienThoai"].ToString();
+            }
+            finally
+            {
+                isLoadingForm = previousLoading;
+            }
+            return true;
         }
     }
 }

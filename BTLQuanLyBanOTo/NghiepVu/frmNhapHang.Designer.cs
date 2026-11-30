@@ -83,6 +83,7 @@
             this.panel5 = new System.Windows.Forms.Panel();
             this.txtTongTien = new System.Windows.Forms.TextBox();
             this.lblTongTien = new System.Windows.Forms.Label();
+            this.btnSuaSP = new System.Windows.Forms.Button();
             this.btnXoaSP = new System.Windows.Forms.Button();
             this.panel1.SuspendLayout();
             this.grbTTC.SuspendLayout();
@@ -631,6 +632,7 @@
             // splitContainer1.Panel2
             // 
             this.splitContainer1.Panel2.Controls.Add(this.panel5);
+            this.splitContainer1.Panel2.Controls.Add(this.btnSuaSP);
             this.splitContainer1.Panel2.Controls.Add(this.btnXoaSP);
             this.splitContainer1.Size = new System.Drawing.Size(1184, 261);
             this.splitContainer1.SplitterDistance = 218;
@@ -674,6 +676,16 @@
             this.lblTongTien.Size = new System.Drawing.Size(63, 16);
             this.lblTongTien.TabIndex = 64;
             this.lblTongTien.Text = "Tổng tiền";
+            // 
+            // btnSuaSP
+            // 
+            this.btnSuaSP.Location = new System.Drawing.Point(164, 3);
+            this.btnSuaSP.Name = "btnSuaSP";
+            this.btnSuaSP.Size = new System.Drawing.Size(152, 32);
+            this.btnSuaSP.TabIndex = 4;
+            this.btnSuaSP.Text = "Sửa sản phẩm";
+            this.btnSuaSP.UseVisualStyleBackColor = true;
+            this.btnSuaSP.Click += new System.EventHandler(this.btnSuaSP_Click);
             // 
             // btnXoaSP
             // 
@@ -752,6 +764,7 @@
         private System.Windows.Forms.Button btnThemSP;
         private System.Windows.Forms.SplitContainer splitContainer1;
         private System.Windows.Forms.DataGridView dgvGioHang;
+        private System.Windows.Forms.Button btnSuaSP;
         private System.Windows.Forms.Button btnXoaSP;
         private System.Windows.Forms.Panel panel4;
         private System.Windows.Forms.TextBox txtTT;
