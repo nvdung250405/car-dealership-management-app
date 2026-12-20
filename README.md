@@ -91,12 +91,12 @@ Cơ chế phân quyền được xác định theo **Mã Chức Vụ (`MaCV`)**.
 car-dealership-management-app/
 ├── .gitattributes                      # Cấu hình chuẩn hóa line-ending Git
 ├── .gitignore                          # Cấu hình bỏ qua file build/tạm của Visual Studio
-├── BTLQuanLyBanOTo.sln                 # File Solution chính của dự án
+├── car-dealership-management-app.sln                 # File Solution chính của dự án
 ├── QuanLyCuaHangOto.sql                # Script CSDL (16 bảng, khóa ngoại & dữ liệu mẫu)
 ├── README.md                           # Tài liệu hướng dẫn dự án
-└── BTLQuanLyBanOTo/
+└── car-dealership-management-app/
     ├── App.config                      # File cấu hình ứng dụng & Chuỗi kết nối CSDL duy nhất
-    ├── BTLQuanLyBanOTo.csproj          # File cấu hình project (.NET Framework 4.8 SDK-style)
+    ├── car-dealership-management-app.csproj          # File cấu hình project (.NET Framework 4.8 SDK-style)
     ├── Program.cs                      # Điểm khởi chạy ứng dụng (mở frmMain)
     ├── Properties/                     # AssemblyInfo.cs, Resources.resx, Settings.settings
     ├── Resources/                      # Tài nguyên ảnh bổ sung (avt.jpg)
@@ -156,7 +156,7 @@ Dự án đã có sẵn file script khởi tạo CSDL hoàn chỉnh: [QuanLyCuaH
 
 ### 2. Cấu Hình Chuỗi Kết Nối (`App.config`)
 
-Mở file [BTLQuanLyBanOTo/App.config](BTLQuanLyBanOTo/App.config) để kiểm tra:
+Mở file [car-dealership-management-app/App.config](car-dealership-management-app/App.config) để kiểm tra:
 
 ```xml
 <connectionStrings>
@@ -169,7 +169,7 @@ Mở file [BTLQuanLyBanOTo/App.config](BTLQuanLyBanOTo/App.config) để kiểm 
 
 > **Ghi chú:**
 > - Giá trị `Data Source=.` đại diện cho SQL Server mặc định trên máy cục bộ. Nếu bạn dùng SQL Server có đặt tên instance riêng (ví dụ `.\SQLEXPRESS`), hãy đổi `Data Source=.\SQLEXPRESS`.
-> - Nếu sử dụng tài khoản `sa` (ví dụ chạy SQL Server trên Docker — xem mẫu được ghi chú sẵn trong `BTLQuanLyBanOTo/App.config`), đổi sang:  
+> - Nếu sử dụng tài khoản `sa` (ví dụ chạy SQL Server trên Docker — xem mẫu được ghi chú sẵn trong `car-dealership-management-app/App.config`), đổi sang:  
 >   `Data Source=localhost,1433;Initial Catalog=QuanLyCuaHangOto;User Id=sa;Password=YourPassword;TrustServerCertificate=True;` *(thay mật khẩu `sa` thực tế trên máy bạn)*.
 > - Toàn bộ các lớp truy cập dữ liệu lấy chuỗi kết nối từ `App.config` thông qua `DataProcesser.ConnectionString`, không cần sửa lại mã nguồn C#.
 
@@ -182,19 +182,19 @@ Mở file [BTLQuanLyBanOTo/App.config](BTLQuanLyBanOTo/App.config) để kiểm 
 Bạn có thể chạy dự án bằng một trong các cách sau:
 
 #### Cách 1: Chạy bằng Visual Studio (Khuyến nghị)
-1. Mở file [BTLQuanLyBanOTo.sln](BTLQuanLyBanOTo.sln) bằng **Visual Studio 2019** hoặc **Visual Studio 2022**.
+1. Mở file [car-dealership-management-app.sln](car-dealership-management-app.sln) bằng **Visual Studio 2019** hoặc **Visual Studio 2022**.
 2. Nhấn phím **`F5`** (hoặc nút **Start**) để biên dịch và chạy chương trình.
 
 #### Cách 2: Chạy trực tiếp từ VS Code / Terminal (trên Windows)
 Mở Terminal tại thư mục gốc dự án và chạy:
 ```powershell
-dotnet run --project BTLQuanLyBanOTo
+dotnet run --project car-dealership-management-app
 ```
 
 #### Cách 3: Chạy trực tiếp file thực thi (`.exe`)
-Sau khi build xong (`dotnet build BTLQuanLyBanOTo.sln`), file `.exe` nằm tại đường dẫn:
+Sau khi build xong (`dotnet build car-dealership-management-app.sln`), file `.exe` nằm tại đường dẫn:
 ```text
-BTLQuanLyBanOTo\bin\Debug\net48\BTLQuanLyBanOTo.exe
+car-dealership-management-app\bin\Debug\net48\BTLQuanLyBanOTo.exe
 ```
 Click đúp vào file `.exe` để mở phần mềm.
 
